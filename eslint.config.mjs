@@ -3,7 +3,13 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig(
-  globalIgnores(['**/dist', '**/.venv', 'test-results', 'playwright-report']),
+  globalIgnores([
+    '.agents/**',
+    '**/dist',
+    '**/.venv',
+    'test-results',
+    'playwright-report',
+  ]),
   {
     files: ['**/*.{mjs,ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],

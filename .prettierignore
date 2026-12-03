@@ -1,3 +1,5 @@
+.agents/
+skills-lock.json
 agent-docs/
 AGENTS.md
 **/dist/
