@@ -575,3 +575,403 @@ dt,
     min-height: 3rem;
   }
 }
+
+.study-toolbar {
+  margin-block-end: 0.9rem;
+}
+
+.inline-controls,
+.toolbar-buttons {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+}
+
+.quiet-action,
+.scrubber button,
+.context-control summary {
+  min-height: 2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.25rem;
+  padding: 0.25rem 0.55rem;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 0.8125rem;
+}
+
+.quiet-action:hover:not(:disabled),
+.scrubber button:hover,
+.context-control summary:hover {
+  background: var(--surface-hover);
+}
+
+.quiet-action:disabled {
+  opacity: 0.55;
+}
+
+.primary-action {
+  background: var(--citron);
+  color: var(--citron-ink);
+  border-color: var(--citron-ink);
+  font-weight: 650;
+}
+
+.context-control {
+  position: relative;
+}
+
+.context-control form {
+  position: absolute;
+  z-index: 2;
+  inset-inline-end: 0;
+  width: min(23rem, calc(100vw - 2rem));
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 0.25rem;
+  box-shadow: 0 0.75rem 2rem #0002;
+}
+
+.context-control summary,
+details summary {
+  cursor: pointer;
+}
+
+.context-control p {
+  margin-block: 0.5rem;
+}
+
+.preset-dialog {
+  margin: auto;
+  inline-size: min(43rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  padding: 1.1rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 0.4rem;
+}
+
+.preset-dialog::backdrop {
+  background: #13181180;
+}
+
+.preset-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: 0.65rem;
+  margin-block: 1rem;
+}
+
+.preset-list article {
+  display: grid;
+  align-content: space-between;
+  gap: 0.4rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 0.75rem;
+}
+
+.preset-list h3 {
+  font-weight: 650;
+}
+
+.template-preview {
+  width: 100%;
+  min-height: 3.5rem;
+  max-height: 5rem;
+}
+
+.section-inset {
+  padding-inline: 1rem;
+}
+
+.wall-notice,
+.inventory,
+.plan-details {
+  margin-block-start: 0.75rem;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+}
+
+.wall-notice {
+  border-inline-start: 3px solid var(--persimmon-strong);
+}
+
+.wall-notice h2,
+.field-error {
+  color: var(--persimmon-strong);
+}
+
+.wall-notice .toolbar-buttons,
+.plan-details .data-table {
+  margin-block-start: 0.6rem;
+}
+
+.wall-geometry {
+  pointer-events: none;
+}
+
+.wall-mark,
+.wall-guide,
+.wall-ghost {
+  stroke: var(--persimmon-strong);
+}
+
+.wall-guide {
+  fill: none;
+  stroke-dasharray: 2 4;
+}
+
+.wall-ghost {
+  fill: var(--surface);
+  stroke-dasharray: 2 1;
+  stroke-width: 1.5;
+}
+
+.checkpoint-handle {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.checkpoint-handle.pinned {
+  cursor: pointer;
+}
+
+.handle-hit {
+  fill: transparent;
+}
+
+.cursor-line {
+  stroke: var(--cobalt-strong);
+  stroke-width: 1.5;
+}
+
+.cursor-dot {
+  fill: var(--cobalt-strong);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.previous {
+  opacity: 0.38;
+}
+
+.price-ruler {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.liquidity-existing {
+  fill: var(--surface-muted);
+  stroke: var(--line-strong);
+  stroke-width: 0.7px;
+}
+
+.legend-block {
+  width: 1rem;
+  height: 0.55rem;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-muted);
+}
+
+.legend-block.added {
+  background: var(--cobalt);
+  border-color: var(--cobalt-strong);
+}
+
+.depth-guide {
+  fill: none;
+  stroke: var(--cobalt-strong);
+  stroke-dasharray: 3 3;
+  pointer-events: none;
+}
+
+.scrubber {
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.scrubber input[type='range'] {
+  display: block;
+  width: 100%;
+  min-height: 2rem;
+  accent-color: var(--cobalt-strong);
+}
+
+.exact-price {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: fit-content;
+}
+
+.exact-price input {
+  width: min(11rem, 100%);
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-block: 0.4rem;
+}
+
+.field > span:first-child {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.field input[aria-invalid='true'] {
+  border-color: var(--negative);
+}
+
+.field select,
+.field > input,
+.exact-price input {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.3rem;
+  padding: 0.3rem 0.5rem;
+  background: var(--bg);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.field-pair .amount-field {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.field-pair .amount-field span {
+  display: none;
+}
+
+.checkpoint-table,
+.data-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.8125rem;
+  text-align: start;
+}
+
+.checkpoint-table th,
+.checkpoint-table td,
+.data-table th,
+.data-table td {
+  padding: 0.3rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.checkpoint-table td,
+.data-table td {
+  font-family: var(--mono);
+}
+
+.checkpoint-table [data-selected='true'],
+.data-table [data-selected='true'] {
+  background: var(--surface-hover);
+}
+
+.point-select {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  min-height: 1.65rem;
+}
+
+.point-editor {
+  margin-block: 0.65rem;
+  border: 1px solid var(--line);
+  padding: 0.55rem;
+}
+
+.detents {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3rem;
+  margin-block: 0.5rem;
+}
+
+.detents button {
+  min-height: 2.25rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.25rem;
+  font-family: var(--mono);
+}
+
+.detents button[aria-pressed='true'] {
+  background: var(--citron);
+  color: var(--citron-ink);
+  border-color: var(--citron-ink);
+  font-weight: 650;
+}
+
+.inventory p,
+.plan-details p,
+.resolution p,
+.result-bar small {
+  margin-block-start: 0.35rem;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+
+.inventory-value {
+  text-align: end;
+  font-family: var(--mono);
+}
+
+.composition {
+  display: flex;
+  min-height: 0.65rem;
+  margin-block: 0.7rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  overflow: hidden;
+}
+
+.inventory-swatch {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  border: 1px solid var(--line-strong);
+  margin-inline-end: 0.4rem;
+}
+
+.composition .quote,
+.inventory-swatch.quote {
+  background-color: var(--citron);
+}
+
+.composition .base,
+.inventory-swatch.base {
+  background-color: var(--line-strong);
+}
+
+.composition .inside,
+.inventory-swatch.inside {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 3px,
+    var(--surface) 3px 5px
+  );
+}
+
+@media (max-width: 37.5rem) {
+  .context-control form {
+    inset-inline-end: max(-0.25rem, calc((100vw - 23rem) / -4));
+  }
+
+  .plan-details .data-table {
+    font-size: 0.75rem;
+  }
+}

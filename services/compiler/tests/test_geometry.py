@@ -14,3 +14,18 @@ def test_boundary_inventory_and_quote_value_geometry() -> None:
     slopes = np.diff(prices * base + quote) / np.diff(prices)
     assert np.all(slopes >= 0)
     assert np.all(np.diff(slopes) <= 0)
+
+
+def test_capacity_integrates_intersections_in_both_directions() -> None:
+    from contour_core.solve import overlap, segments
+
+    ranges = [(64, 100, 10), (81, 121, 20)]
+    assert segments(ranges, 72, 130) == [
+        (72, 81, 10),
+        (81, 100, 30),
+        (100, 121, 20),
+        (121, 130, 0),
+    ]
+    np.testing.assert_allclose(overlap("quote", 81, 121, 64, 100), 1)
+    np.testing.assert_allclose(overlap("base", 64, 100, 81, 121), 1 / 9 - 1 / 10)
+    assert overlap("base", 64, 81, 81, 121) == 0

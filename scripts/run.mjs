@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -13,7 +14,16 @@ const mode = process.argv[2]
 const compilerPort =
   process.env.CONTOUR_COMPILER_PORT ?? (mode === 'test' ? '18765' : '8765')
 const gatewayPort = process.env.PORT ?? (mode === 'test' ? '14174' : '4174')
+const localPath = fileURLToPath(new URL('../.env', import.meta.url))
+const localSettings = existsSync(localPath)
+  ? parseEnv(readFileSync(localPath, 'utf8'))
+  : {}
+const rpc = {}
+for (const name of ['SEPOLIA_RPC_URL', 'HEDERA_RPC_URL']) {
+  if (localSettings[name]) rpc[name] = localSettings[name]
+}
 const env = {
+  ...rpc,
   ...process.env,
   CONTOUR_COMPILER_PORT: compilerPort,
   PORT: gatewayPort,

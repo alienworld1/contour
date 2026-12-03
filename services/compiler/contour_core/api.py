@@ -3,70 +3,124 @@ from typing import Annotated, Literal
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .solve import evaluate
+from .solve import evaluate, optimize
 
-DecimalAmount = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,5})([.][0-9]{1,2})?$")]
-Price = Annotated[float, Field(gt=0, le=1_000_000)]
-Tick = Annotated[int, Field(ge=-100_000, le=100_000)]
+Amount = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,14})(\.[0-9]{1,18})?$")]
+Raw = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,77})$")]
+Positive = Annotated[float, Field(gt=0)]
+Quantity = Annotated[float, Field(ge=0)]
+Tick = Annotated[int, Field(ge=-887272, le=887272)]
 
 
-class WireModel(BaseModel):
+class Wire(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
-class Token(WireModel):
-    symbol: str
+class Token(Wire):
+    raw: Raw
     decimals: Annotated[int, Field(ge=0, le=18)]
-    amount: DecimalAmount
 
 
-class Basis(WireModel):
-    id: Literal["commons-example-v1"]
-    name: str
-    provenance: Literal["synthetic"]
-    base: Token
-    quote: Token
-    spotPrice: DecimalAmount
-    feeBps: Annotated[int, Field(ge=0, lt=10_000)]
-    tickSpacing: Annotated[int, Field(gt=0, le=32767)]
-    ticks: Annotated[list[Tick], Field(min_length=2, max_length=2)]
-    domain: Annotated[list[Price], Field(min_length=2, max_length=2)]
-    checkpointPrices: Annotated[list[Price], Field(min_length=2, max_length=2)]
-    maxPositions: Literal[1]
+class Interval(Wire):
+    lower: Positive
+    upper: Positive
+    liquidity: Quantity
 
     @model_validator(mode="after")
-    def validate_geometry(self) -> "Basis":
-        lower, upper = self.ticks
-        domain_lower, domain_upper = self.domain
-        left, right = self.checkpointPrices
-        if not (
-            lower < upper and lower % self.tickSpacing == upper % self.tickSpacing == 0
-        ):
-            raise ValueError("The candidate range must align to tick spacing.")
-        if not (domain_lower <= left < float(self.spotPrice) < right <= domain_upper):
-            raise ValueError("The checkpoints must bracket the starting price.")
+    def ordered(self) -> "Interval":
+        if self.upper <= self.lower:
+            raise ValueError("Invalid price bounds")
         return self
 
 
-class Checkpoint(WireModel):
-    target: DecimalAmount
-    exact: bool
+class Candidate(Wire):
+    ticks: Annotated[list[Tick], Field(min_length=2, max_length=2)]
+    lower: Positive
+    upper: Positive
+
+    @model_validator(mode="after")
+    def ordered(self) -> "Candidate":
+        if self.upper <= self.lower or self.ticks[0] >= self.ticks[1]:
+            raise ValueError("Invalid range")
+        return self
 
 
-class Study(WireModel):
-    schemaVersion: Literal[1]
-    revision: Annotated[int, Field(ge=0, le=2_147_483_647)]
-    snapshotId: Literal["commons-example-v1"]
-    reserve: DecimalAmount
-    checkpoints: Annotated[list[Checkpoint], Field(min_length=2, max_length=2)]
+class Basis(Wire):
+    spot: Positive
+    base: Token
+    quote: Token
+    domain: Annotated[list[Positive], Field(min_length=2, max_length=2)]
+    feePpm: Annotated[int, Field(ge=0, lt=1_000_000)] | None
+    existing: Annotated[list[Interval], Field(max_length=513)] | None
+
+    @model_validator(mode="after")
+    def valid_domain(self) -> "Basis":
+        if not self.domain[0] < self.spot < self.domain[1]:
+            raise ValueError("Invalid pool price")
+        return self
 
 
-class SolveInput(WireModel):
-    request: Study
+class Checkpoint(Wire):
+    id: Annotated[str, Field(pattern=r"^[a-z0-9-]{1,32}$")]
+    price: Positive
+    target: Amount
+    pinned: bool
+    tolerance: Amount
+
+
+class NoDepth(Wire):
+    kind: Literal["none"]
+
+
+class TradeDepth(Wire):
+    kind: Literal["trade"]
+    direction: Literal["base", "quote", "both"]
+    baseInput: Amount
+    quoteInput: Amount
+    maxMove: Annotated[float, Field(gt=0, lt=100)]
+
+
+class BandDepth(Wire):
+    kind: Literal["band"]
+    lower: Positive
+    upper: Positive
+    minimum: Quantity
+
+
+class Study(Wire):
+    reserve: Amount
+    checkpoints: Annotated[list[Checkpoint], Field(max_length=12)]
+    depth: Annotated[NoDepth | TradeDepth | BandDepth, Field(discriminator="kind")]
+
+
+class SolveInput(Wire):
+    study: Study
     basis: Basis
+    candidates: Annotated[list[Candidate], Field(max_length=8)]
 
 
-app = FastAPI(docs_url=None, redoc_url=None)
+class RoundedPosition(Candidate):
+    liquidity: Positive
+    liquidityRaw: Raw
+    baseRaw: Raw
+    quoteRaw: Raw
+
+
+class RoundedSupport(Wire):
+    planId: str
+    positions: Annotated[list[RoundedPosition], Field(max_length=3)]
+    freeBaseRaw: Raw
+    freeQuoteRaw: Raw
+    continuousError: Quantity
+
+
+class EvaluationInput(SolveInput):
+    rounded: Annotated[list[RoundedSupport], Field(max_length=93)]
+    continuous: Annotated[list[Quantity | None], Field(min_length=4, max_length=4)]
+    failures: Annotated[list[dict[str, str] | None], Field(min_length=4, max_length=4)]
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.get("/healthz")
@@ -76,11 +130,9 @@ def health() -> dict[str, bool]:
 
 @app.post("/solve")
 def solve(payload: SolveInput) -> dict[str, object]:
-    request = payload.request
-    identity = {
-        "schemaVersion": request.schemaVersion,
-        "revision": request.revision,
-        "snapshotId": request.snapshotId,
-        "purpose": "evaluation-only",
-    }
-    return identity | evaluate(payload.basis, request)
+    return optimize(payload.basis, payload.study, payload.candidates)
+
+
+@app.post("/evaluate")
+def evaluate_rounded(payload: EvaluationInput) -> list[object]:
+    return evaluate(payload)

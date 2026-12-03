@@ -1,21 +1,38 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import {
-  compileResult,
-  decimalPattern,
+  concavity,
   example,
-  initialRequest,
+  holdValue,
+  snapshot,
+  tokenAmount,
 } from '../../../packages/contracts/compile.ts'
 import type {
-  CompileRequest,
-  CompileResult,
+  Failure,
+  Snapshot,
+  Study,
 } from '../../../packages/contracts/compile.ts'
+import { checkpointWall } from '../../../packages/contracts/geometry.ts'
+import {
+  AmountField,
+  Capacity,
+  Checkpoints,
+  CompileStatus,
+  Inventory,
+  PlanDetails,
+  Resolution,
+  useSnapshotAge,
+} from './mandate.tsx'
 import { Plots } from './plots.tsx'
-
-const measure = new Intl.NumberFormat('en', { maximumFractionDigits: 2 })
-const signed = new Intl.NumberFormat('en', {
-  maximumFractionDigits: 2,
-  signDisplay: 'exceptZero',
-})
+import {
+  createHistory,
+  editable,
+  fromTemplate,
+  historyReducer,
+  measure,
+  templates,
+  useCompilation,
+} from './study.ts'
+import type { Template } from './study.ts'
 
 function initialTheme() {
   try {
@@ -25,32 +42,79 @@ function initialTheme() {
   }
 }
 
+function templatePreview(index: number) {
+  const values = [
+    [38, 28, 16, 11, 8],
+    [42, 29, 22, 18, 17],
+    [39, 29, 20, 14, 10],
+  ][index]
+  return values.map((value, x) => `${5 + x * 24},${value}`).join(' ')
+}
+
 export function Studio() {
   const [theme, setTheme] = useState(initialTheme)
-  const [draft, setDraft] = useState(initialRequest)
-  const [submitted, setSubmitted] = useState(initialRequest)
-  const [response, setResponse] = useState<CompileResult>()
-  const dirty =
-    draft.reserve !== submitted.reserve ||
-    draft.checkpoints.some(
-      (point, i) =>
-        point.target !== submitted.checkpoints[i]?.target ||
-        point.exact !== submitted.checkpoints[i]?.exact,
-    )
-  const active =
-    !dirty && response?.revision === submitted.revision ? response : undefined
-  const compiled = active?.status === 'compiled' ? active : undefined
-  const status = dirty
-    ? 'Changes ready to compile'
-    : active?.status === 'compiled'
-      ? active.position
-        ? 'Compiled · One range'
-        : 'Compiled · Hold assets'
-      : active?.status === 'infeasible'
-        ? 'Infeasible'
-        : active?.status === 'unavailable'
-          ? 'Compiler unavailable'
-          : 'Compiling study'
+  const [basis, setBasis] = useState(example)
+  const [market, setMarket] = useState<Snapshot['market']>('example')
+  const [address, setAddress] = useState('')
+  const [invert, setInvert] = useState(false)
+  const [loadingPool, setLoadingPool] = useState(false)
+  const [poolMessage, setPoolMessage] = useState('')
+  const [history, dispatch] = useReducer(
+    historyReducer,
+    {
+      name: 'The Commons',
+      study: fromTemplate(example, 'The Commons'),
+    },
+    createHistory,
+  )
+  const { study, name } = history.present
+  const [selected, setSelected] = useState('left')
+  const [dragging, setDragging] = useState(false)
+  const [cursor, setCursor] = useState(example.spot)
+  const presetDialog = useRef<HTMLDialogElement>(null)
+  const startDesign = useRef<HTMLButtonElement>(null)
+  const id = useRef(0)
+  const expired = useSnapshotAge(basis)
+  const compilation = useCompilation(
+    study,
+    history.revision,
+    basis,
+    dragging || expired,
+  )
+  const option = compilation.active?.result?.alternatives[study.ceiling]
+  const plan = !expired && option?.status === 'compiled' ? option : undefined
+  const priorOption = compilation.previous?.result?.alternatives[study.ceiling]
+  const priorPlan = priorOption?.status === 'compiled' ? priorOption : undefined
+  const beforeOption =
+    compilation.before?.result?.alternatives[compilation.before.request.ceiling]
+  const before = beforeOption?.status === 'compiled' ? beforeOption : undefined
+  const problem: Failure | undefined = expired
+    ? {
+        status: 'unavailable',
+        category: 'stale',
+        reason: 'Pool snapshot expired. Refresh pool data.',
+      }
+    : (compilation.active?.failure ??
+      (option?.status === 'compiled' ? undefined : option))
+  const updating = !compilation.active && !expired && !compilation.validation
+  const visiblePlan = plan ?? (updating ? priorPlan : undefined)
+  const selectedPoint =
+    study.checkpoints.find((point) => point.id === selected) ??
+    study.checkpoints[0]
+  const walls = study.checkpoints
+    .filter(({ target }) => target && Number.isFinite(Number(target)))
+    .map((point) => checkpointWall(basis, study.checkpoints, point))
+  const wall =
+    walls.find((entry) => entry?.id === selectedPoint?.id) ??
+    walls.find(Boolean)
+  const quote = basis.quote.symbol
+  const live = market === 'sepolia' || market === 'hedera'
+  const changesContext =
+    market !== basis.market ||
+    (live &&
+      (invert !==
+        (basis.base.symbol === 'USDC' || basis.base.symbol === 'SAUCE') ||
+        address.trim().toLowerCase() !== (basis.account ?? '').toLowerCase()))
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -61,62 +125,146 @@ export function Studio() {
     }
   }, [theme])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    async function compile() {
-      try {
-        const response = await fetch('/api/compile', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(submitted),
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(8000),
-          ]),
-        })
-        if (response.ok) {
-          const result = compileResult.parse(await response.json())
-          if (
-            !controller.signal.aborted &&
-            result.revision === submitted.revision
-          ) {
-            setResponse(result)
-            return
-          }
-        }
-      } catch {
-        if (controller.signal.aborted) return
-      }
-      if (controller.signal.aborted) return
-      setResponse({
-        schemaVersion: 1,
-        revision: submitted.revision,
-        snapshotId: example.id,
-        purpose: 'evaluation-only',
-        status: 'unavailable',
-        reason: 'Try compiling again.',
-      })
-    }
-    void compile()
-    return () => controller.abort()
-  }, [submitted])
+  function edit(update: (current: Study) => Study, key?: string) {
+    dispatch({
+      type: 'edit',
+      key,
+      change: (current) => {
+        const next = update(current.study)
+        return next === current.study ? current : { ...current, study: next }
+      },
+    })
+  }
 
-  function editCheckpoint(
-    index: number,
-    changes: Partial<CompileRequest['checkpoints'][number]>,
+  function editPoint(
+    pointId: string,
+    change: Partial<Study['checkpoints'][number]>,
+    key?: string,
   ) {
-    setDraft((current) => ({
+    edit(
+      (current) => ({
+        ...current,
+        checkpoints: current.checkpoints.map((point) =>
+          point.id === pointId ? { ...point, ...change } : point,
+        ),
+      }),
+      key,
+    )
+  }
+
+  function addPoint() {
+    const occupied = new Set([
+      basis.spot,
+      ...study.checkpoints.map((p) => p.price),
+    ])
+    const prices = [basis.domain[0], ...occupied, basis.domain[1]].sort(
+      (a, b) => a - b,
+    )
+    const widest = prices
+      .slice(1)
+      .reduce(
+        (best, price, index) =>
+          price - prices[index] > best[1] - best[0]
+            ? [prices[index], price]
+            : best,
+        [basis.domain[0], basis.domain[0]],
+      )
+    const price = occupied.has(cursor) ? (widest[0] + widest[1]) / 2 : cursor
+    const pointId = 'point-' + ++id.current
+    edit((current) => ({
       ...current,
       checkpoints: [
-        index === 0
-          ? { ...current.checkpoints[0], ...changes }
-          : current.checkpoints[0],
-        index === 1
-          ? { ...current.checkpoints[1], ...changes }
-          : current.checkpoints[1],
+        ...current.checkpoints,
+        {
+          id: pointId,
+          price,
+          target: editable(holdValue(basis, price)),
+          pinned: false,
+          tolerance: '0',
+        },
       ],
     }))
+    setSelected(pointId)
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLInputElement>('input[name="Checkpoint price"]')
+        ?.focus(),
+    )
   }
+
+  function useTemplate(choice: Template) {
+    dispatch({
+      type: 'edit',
+      change: () => ({ name: choice, study: fromTemplate(basis, choice) }),
+    })
+    setSelected('left')
+    presetDialog.current?.close()
+  }
+
+  function applyBasis(next: Snapshot, preserve: boolean) {
+    setBasis(next)
+    if (!preserve) {
+      dispatch({
+        type: 'reset',
+        design: {
+          name: 'The Commons',
+          study: fromTemplate(next, 'The Commons'),
+        },
+      })
+      setCursor(next.spot)
+      setSelected(next.market === 'concavity' ? 'attempt' : 'left')
+    } else {
+      setCursor(next.spot)
+    }
+  }
+
+  async function openContext() {
+    setPoolMessage('')
+    if (market === 'example' || market === 'concavity') {
+      const next = market === 'example' ? example : concavity
+      if (next.id !== basis.id) applyBasis(next, false)
+      return
+    }
+    setLoadingPool(true)
+    try {
+      const query = new URLSearchParams({ market, invert: String(invert) })
+      if (address.trim()) query.set('address', address.trim())
+      const response = await fetch('/api/snapshot?' + query, {
+        signal: AbortSignal.timeout(23_000),
+      })
+      if (!response.ok) {
+        setPoolMessage(
+          response.status === 400
+            ? 'Enter a valid EVM address.'
+            : 'Pool data unavailable. Retry.',
+        )
+        return
+      }
+      const next = snapshot.parse(await response.json())
+      applyBasis(
+        next,
+        basis.market === next.market &&
+          basis.base.symbol === next.base.symbol &&
+          basis.account === next.account,
+      )
+    } catch {
+      setPoolMessage('Pool data unavailable. Retry.')
+    } finally {
+      setLoadingPool(false)
+    }
+  }
+
+  function scrub(price: number) {
+    setCursor(Math.min(basis.domain[1], Math.max(basis.domain[0], price)))
+  }
+
+  const poolPrice = `${measure.format(basis.spot)} ${quote}`
+  const provenance =
+    basis.provenance === 'synthetic'
+      ? 'Synthetic balances · Evaluation only'
+      : basis.balances === 'account'
+        ? 'Read-only account balances · Evaluation only'
+        : 'Example balances · Evaluation only'
 
   return (
     <>
@@ -134,199 +282,441 @@ export function Studio() {
           contour
         </div>
         <button
-          className="theme"
           type="button"
+          className="theme"
           onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
         >
           {theme === 'light' ? 'Dark theme' : 'Light theme'}
         </button>
       </header>
-      <main className="workspace">
+      <main
+        className="workspace"
+        onKeyDown={(event) => {
+          if (
+            !(event.metaKey || event.ctrlKey) ||
+            event.altKey ||
+            event.key.toLowerCase() !== 'z'
+          )
+            return
+          if (
+            event.target instanceof HTMLElement &&
+            event.target.matches('input, select, textarea, [contenteditable]')
+          )
+            return
+          event.preventDefault()
+          dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
+        }}
+      >
         <section className="study-header" aria-labelledby="study-name">
           <div>
             <p className="workspace-label">
-              <span aria-hidden="true" /> Example workspace
+              <span aria-hidden="true" />
+              {basis.provenance === 'synthetic'
+                ? 'Example workspace'
+                : 'Live pool snapshot'}
             </p>
-            <h1 id="study-name">{example.name}</h1>
-            <p className="study-provenance">
-              Synthetic balances · Evaluation only
-            </p>
+            <h1 id="study-name">
+              {basis.market === 'concavity' && name === 'The Commons'
+                ? 'Concavity example'
+                : name}
+            </h1>
+            <p className="study-provenance">{provenance}</p>
           </div>
           <dl className="pool-metadata">
             <div>
               <dt>Pair</dt>
-              <dd>BASE / QUOTE</dd>
+              <dd>
+                {basis.base.symbol} / {quote}
+              </dd>
             </div>
             <div>
-              <dt>Starting price</dt>
-              <dd>{example.spotPrice} QUOTE</dd>
+              <dt>Pool price</dt>
+              <dd data-testid="pool-price">{poolPrice}</dd>
             </div>
             <div>
               <dt>Pool fee</dt>
-              <dd>{example.feeBps / 100}%</dd>
+              <dd>
+                {basis.feePpm === null
+                  ? 'Unsupported'
+                  : basis.feePpm / 10000 + '%'}
+              </dd>
             </div>
             <div>
               <dt>Tick spacing</dt>
-              <dd>{example.tickSpacing}</dd>
+              <dd>{basis.tickSpacing}</dd>
             </div>
+            {basis.observedAt && (
+              <div>
+                <dt>{expired ? 'Expired snapshot' : 'Observed'}</dt>
+                <dd>
+                  <time dateTime={basis.observedAt}>
+                    {new Date(basis.observedAt).toLocaleTimeString()}
+                  </time>
+                </dd>
+              </div>
+            )}
           </dl>
         </section>
-
+        <div className="study-toolbar inline-controls">
+          <div className="toolbar-buttons">
+            <button
+              ref={startDesign}
+              className="quiet-action primary-action"
+              type="button"
+              onClick={() => presetDialog.current?.showModal()}
+            >
+              Start design
+            </button>
+            <button
+              className="quiet-action"
+              type="button"
+              disabled={!history.past.length}
+              onClick={() => dispatch({ type: 'undo' })}
+            >
+              Undo
+            </button>
+            <button
+              className="quiet-action"
+              type="button"
+              disabled={!history.future.length}
+              onClick={() => dispatch({ type: 'redo' })}
+            >
+              Redo
+            </button>
+          </div>
+          <details className="context-control">
+            <summary>Pool context</summary>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                void openContext()
+              }}
+            >
+              <fieldset disabled={loadingPool}>
+                <label className="field">
+                  <span>Study pool</span>
+                  <select
+                    value={market}
+                    onChange={(event) => {
+                      const selection = event.currentTarget.value
+                      if (
+                        selection === 'example' ||
+                        selection === 'concavity' ||
+                        selection === 'sepolia' ||
+                        selection === 'hedera'
+                      )
+                        setMarket(selection)
+                    }}
+                  >
+                    <option value="example">Example</option>
+                    <option value="concavity">Concavity example</option>
+                    <option value="sepolia">
+                      Sepolia · Uniswap v4 · WETH / USDC
+                    </option>
+                    <option value="hedera">
+                      Hedera Testnet · SaucerSwap V2 · WHBAR / SAUCE
+                    </option>
+                  </select>
+                </label>
+                {live && (
+                  <>
+                    <label className="field">
+                      <span>EVM account address (optional)</span>
+                      <input
+                        value={address}
+                        onChange={(event) =>
+                          setAddress(event.currentTarget.value)
+                        }
+                        autoComplete="off"
+                        placeholder="0x…"
+                      />
+                    </label>
+                    <label className="pin-label">
+                      <input
+                        type="checkbox"
+                        checked={invert}
+                        onChange={(event) =>
+                          setInvert(event.currentTarget.checked)
+                        }
+                      />{' '}
+                      Reverse base and quote
+                    </label>
+                  </>
+                )}
+                <p>
+                  {changesContext
+                    ? 'Opening this context starts a new study.'
+                    : basis.reference}
+                </p>
+                <button type="submit" className="quiet-action">
+                  {!changesContext && live
+                    ? 'Refresh pool data'
+                    : 'Open context'}
+                </button>
+              </fieldset>
+              <p aria-live="polite">
+                {loadingPool ? 'Reading pool data' : poolMessage}
+              </p>
+            </form>
+          </details>
+        </div>
+        <dialog
+          ref={presetDialog}
+          className="preset-dialog"
+          aria-labelledby="template-title"
+          onClose={() => startDesign.current?.focus()}
+        >
+          <div className="inline-controls">
+            <h2 id="template-title">Start design</h2>
+            <button
+              className="quiet-action"
+              type="button"
+              onClick={() => presetDialog.current?.close()}
+            >
+              Close
+            </button>
+          </div>
+          {history.past.length > 0 && (
+            <p>
+              A template replaces the current design. Undo to restore your
+              edits.
+            </p>
+          )}
+          <div className="preset-list">
+            {templates.map((template, index) => (
+              <article key={template.name}>
+                <h3>{template.name}</h3>
+                <svg
+                  className="template-preview"
+                  viewBox="0 0 108 48"
+                  role="img"
+                  aria-label="Illustrative target"
+                >
+                  <path className="plot-axis" d="M 5 4 V 43 H 104" />
+                  <polyline className="hold-line" points="5,40 101,5" />
+                  <polyline
+                    className="compiled-line"
+                    points={templatePreview(index)}
+                  />
+                  {index === 0 && (
+                    <path className="range-area" d="M 12 41 V 35 H 95 V 41 Z" />
+                  )}
+                  {index === 2 && (
+                    <path
+                      className="anchor-point"
+                      d="M 5 39 H 101 V 43 H 5 Z"
+                    />
+                  )}
+                </svg>
+                <p>{template.description}</p>
+                <button
+                  className="quiet-action"
+                  type="button"
+                  aria-label={`Use ${template.name} template`}
+                  onClick={() => useTemplate(template.name)}
+                >
+                  Use template
+                </button>
+              </article>
+            ))}
+          </div>
+          <button
+            className="quiet-action"
+            type="button"
+            onClick={() => useTemplate('Manual study')}
+          >
+            Start blank
+          </button>
+        </dialog>
         <div className="studio-grid">
           <section aria-label="Study canvas" className="min-w-0">
             <Plots
-              draft={draft}
-              result={compiled}
-              infeasible={active?.status === 'infeasible'}
+              basis={basis}
+              study={study}
+              plan={visiblePlan}
+              stale={!plan && Boolean(visiblePlan)}
+              wall={wall}
+              selected={selectedPoint?.id ?? ''}
+              cursor={cursor}
+              onDrag={(id, target) => editPoint(id, { target }, id + '-drag')}
+              onDragState={(active) => {
+                setDragging(active)
+                if (!active) dispatch({ type: 'endEdit' })
+              }}
+              onSelect={setSelected}
+              onScrub={scrub}
             />
-            <dl className="result-bar">
-              <div>
-                <dt>Starting value</dt>
-                <dd>
-                  {compiled ? measure.format(compiled.startingValue) : '…'}{' '}
-                  <span>QUOTE</span>
-                </dd>
-              </div>
-              <div>
-                <dt>Uncommitted quote</dt>
-                <dd>
-                  {compiled ? measure.format(compiled.freeQuote) : '…'}{' '}
-                  <span>QUOTE</span>
-                </dd>
-              </div>
-              <div>
-                <dt>Max checkpoint error</dt>
-                <dd>
-                  {compiled ? measure.format(compiled.maxError) : '…'}{' '}
-                  <span>QUOTE</span>
-                </dd>
-              </div>
-            </dl>
+            {wall && (
+              <section className="wall-notice" aria-label="The Wall">
+                <h2>The Wall</h2>
+                <p>
+                  {wall.rule} sets a {wall.side} of{' '}
+                  <strong>
+                    {measure.format(wall.limit)} {quote}
+                  </strong>{' '}
+                  at price {measure.format(wall.price)}. Attempted{' '}
+                  {measure.format(wall.attempted)} {quote} ·{' '}
+                  {measure.format(Math.abs(wall.attempted - wall.limit))}{' '}
+                  {quote} {wall.side === 'maximum' ? 'above' : 'below'} the
+                  limit.
+                </p>
+                {wall.guides.length > 0 && (
+                  <p>
+                    Reference checkpoints at{' '}
+                    {wall.guides
+                      .map((p) => measure.format(p.price))
+                      .join(' and ')}
+                    .
+                  </p>
+                )}
+                <div className="toolbar-buttons">
+                  <button
+                    type="button"
+                    className="quiet-action"
+                    onClick={() => {
+                      editPoint(wall.id, {
+                        target: editable(Math.max(0, wall.limit)),
+                      })
+                      setSelected(wall.id)
+                    }}
+                  >
+                    Use limit
+                  </button>
+                  {wall.guides.some((guide) => guide.price !== basis.spot) && (
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      onClick={() => {
+                        const pin = study.checkpoints.find((p) =>
+                          wall.guides.some((guide) => guide.price === p.price),
+                        )
+                        if (pin) {
+                          setSelected(pin.id)
+                          requestAnimationFrame(() =>
+                            document
+                              .querySelector<HTMLInputElement>(
+                                '.point-editor input[type="checkbox"]',
+                              )
+                              ?.focus(),
+                          )
+                        }
+                      }}
+                    >
+                      Edit pinned checkpoints
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+            {plan ? (
+              <>
+                <Inventory basis={basis} plan={plan} cursor={cursor} />
+                {compilation.active?.result && (
+                  <PlanDetails
+                    basis={basis}
+                    plan={plan}
+                    previous={before}
+                    result={compilation.active.result}
+                  />
+                )}
+              </>
+            ) : (
+              <p className="inventory empty-inventory">
+                Modeled inventory appears after the current design compiles.
+              </p>
+            )}
           </section>
           <aside className="inspector" aria-labelledby="mandate-heading">
             <div className="inspector-heading">
               <h2 id="mandate-heading">Mandate</h2>
-              <span>Up to one range</span>
+              <span>
+                {basis.account ? 'Account balances' : 'Example balances'}
+              </span>
             </div>
             <dl className="balances">
               <div>
                 <dt>Starting base</dt>
-                <dd>{measure.format(Number(example.base.amount))} BASE</dd>
+                <dd>
+                  {measure.format(tokenAmount(basis.base))} {basis.base.symbol}
+                </dd>
               </div>
               <div>
                 <dt>Starting quote</dt>
-                <dd>{measure.format(Number(example.quote.amount))} QUOTE</dd>
+                <dd>
+                  {measure.format(tokenAmount(basis.quote))} {quote}
+                </dd>
               </div>
+              {basis.gas && (
+                <div>
+                  <dt>Native gas balance</dt>
+                  <dd>
+                    {measure.format(Number(basis.gas.amount))}{' '}
+                    {basis.gas.symbol}
+                  </dd>
+                </div>
+              )}
             </dl>
-            <form
-              aria-labelledby="mandate-heading"
-              onSubmit={(event) => {
-                event.preventDefault()
-                setSubmitted((current) => ({
-                  ...draft,
-                  revision: current.revision + 1,
+            <div className="form-section">
+              <AmountField
+                label="Quote reserve minimum"
+                value={study.reserve}
+                unit={quote}
+                onChange={(reserve) =>
+                  edit((current) => ({ ...current, reserve }), 'reserve')
+                }
+                onBlur={() => dispatch({ type: 'endEdit' })}
+              />
+            </div>
+            <Checkpoints
+              basis={basis}
+              points={study.checkpoints}
+              plan={plan}
+              selected={selectedPoint?.id ?? ''}
+              select={setSelected}
+              edit={editPoint}
+              add={addPoint}
+              remove={(pointId) => {
+                edit((current) => ({
+                  ...current,
+                  checkpoints: current.checkpoints.filter(
+                    ({ id }) => id !== pointId,
+                  ),
                 }))
+                requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLButtonElement>('.point-select')
+                    ?.focus(),
+                )
               }}
-            >
-              <div className="form-section">
-                <label className="field-label" htmlFor="reserve">
-                  Quote reserve minimum
-                </label>
-                <div className="amount-field">
-                  <input
-                    id="reserve"
-                    name="reserve"
-                    inputMode="decimal"
-                    required
-                    pattern={decimalPattern}
-                    title="Enter a nonnegative amount with up to two decimal places."
-                    maxLength={9}
-                    value={draft.reserve}
-                    onChange={(event) =>
-                      setDraft({ ...draft, reserve: event.target.value })
-                    }
-                  />
-                  <span aria-hidden="true">QUOTE</span>
-                </div>
-              </div>
-              <fieldset className="form-section checkpoints">
-                <legend>Payoff checkpoints</legend>
-                {example.checkpointPrices.map((price, index) => {
-                  const point = draft.checkpoints[index]
-                  const achieved = compiled?.checkpoints[index]
-                  return (
-                    <div key={price} className="checkpoint">
-                      <label
-                        className="field-label"
-                        htmlFor={`target-${price}`}
-                      >
-                        Target at {price} QUOTE per BASE
-                      </label>
-                      <div className="amount-field">
-                        <input
-                          id={`target-${price}`}
-                          name={`target-${price}`}
-                          inputMode="decimal"
-                          required
-                          pattern={decimalPattern}
-                          title="Enter a nonnegative amount with up to two decimal places."
-                          maxLength={9}
-                          value={point?.target ?? ''}
-                          onChange={(event) =>
-                            editCheckpoint(index, {
-                              target: event.target.value,
-                            })
-                          }
-                        />
-                        <span aria-hidden="true">QUOTE</span>
-                      </div>
-                      <label className="pin-label">
-                        <input
-                          type="checkbox"
-                          name={`exact-${price}`}
-                          checked={point?.exact ?? false}
-                          onChange={(event) =>
-                            editCheckpoint(index, {
-                              exact: event.target.checked,
-                            })
-                          }
-                        />
-                        <span>
-                          Require exact target
-                          <span className="sr-only"> at {price}</span>
-                        </span>
-                      </label>
-                      {achieved && (
-                        <p className="achieved">
-                          Compiled{' '}
-                          <strong>{measure.format(achieved.compiled)}</strong>{' '}
-                          <span>({signed.format(achieved.difference)})</span>
-                        </p>
-                      )}
-                    </div>
-                  )
-                })}
-              </fieldset>
-              <div className="compile-actions">
-                <button
-                  type="submit"
-                  className="compile"
-                  disabled={!dirty && !active}
-                >
-                  Compile
-                </button>
-                <div
-                  role="status"
-                  className="compile-status"
-                  data-status={active?.status}
-                >
-                  <strong>{status}</strong>
-                  {active && active.status !== 'compiled' && (
-                    <p>{active.reason}</p>
-                  )}
-                </div>
-              </div>
-            </form>
+              endEdit={() => dispatch({ type: 'endEdit' })}
+            />
+            <Capacity
+              basis={basis}
+              depth={study.depth}
+              change={(depth, key) =>
+                edit((current) => ({ ...current, depth }), key)
+              }
+              endEdit={() => dispatch({ type: 'endEdit' })}
+            />
+            <Resolution
+              result={compilation.active?.result}
+              ceiling={study.ceiling}
+              change={(ceiling) =>
+                edit((current) =>
+                  current.ceiling === ceiling
+                    ? current
+                    : { ...current, ceiling },
+                )
+              }
+            />
+            <CompileStatus
+              active={problem}
+              plan={plan}
+              ceiling={study.ceiling}
+              validation={compilation.validation}
+              retry={() => dispatch({ type: 'retry' })}
+              pause={dragging}
+            />
           </aside>
         </div>
       </main>

@@ -1,3 +1,5 @@
+from itertools import combinations
+from time import monotonic
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -5,149 +7,550 @@ from numpy.typing import NDArray
 from scipy.optimize import linprog
 
 if TYPE_CHECKING:
-    from .api import Basis, Study
+    from .api import Basis, Candidate, EvaluationInput, Study
 
-# Fixed-fixture tolerances in human token units, used only for numerical checks.
-QUOTE_TOLERANCE = 1e-6
-BASE_TOLERANCE = 1e-8
+TOL = 1e-10
+CEILINGS = range(4)
 
 
 def amounts_per_liquidity(
     prices: NDArray[np.float64], lower: float, upper: float
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    sqrt_prices = np.sqrt(np.clip(prices, lower, upper))
-    return 1 / sqrt_prices - 1 / np.sqrt(upper), sqrt_prices - np.sqrt(lower)
+    root = np.sqrt(np.clip(prices, lower, upper))
+    return 1 / root - 1 / np.sqrt(upper), root - np.sqrt(lower)
 
 
-def evaluate(basis: "Basis", request: "Study") -> dict[str, object]:
-    base, quote = float(basis.base.amount), float(basis.quote.amount)
-    spot, reserve = float(basis.spotPrice), float(request.reserve)
-    lower, upper = (
-        1.0001**tick * 10 ** (basis.base.decimals - basis.quote.decimals)
-        for tick in basis.ticks
+def failure(category: str, reason: str) -> dict[str, str]:
+    status = (
+        "unavailable"
+        if category in {"unsupported", "timeout", "solver"}
+        else "infeasible"
     )
+    return dict(status=status, category=category, reason=reason)
 
-    if reserve > quote:
-        return {
-            "status": "infeasible",
-            "reason": f"Only {quote:,.2f} QUOTE is available. Lower the reserve minimum.",
-        }
 
-    unit_base, unit_quote = amounts_per_liquidity(np.array([spot]), lower, upper)
-    base_at_spot, quote_at_spot = float(unit_base[0]), float(unit_quote[0])
-    max_liquidity = min(
-        base / base_at_spot if base_at_spot > 0 else np.inf,
-        (quote - reserve) / quote_at_spot if quote_at_spot > 0 else np.inf,
+def overlap(direction: str, lo: float, hi: float, lower: float, upper: float) -> float:
+    lo, hi = max(lo, lower), min(hi, upper)
+    if hi <= lo:
+        return 0.0
+    # Rationalize the square-root difference for narrow intervals.
+    a, b = np.sqrt(lo), np.sqrt(hi)
+    difference = (hi - lo) / (a + b)
+    return float(difference if direction == "quote" else difference / (a * b))
+
+
+def segments(
+    intervals: list[tuple[float, float, float]], lo: float, hi: float
+) -> list[tuple[float, float, float]]:
+    edges = sorted(
+        {lo, hi} | {p for a, b, _ in intervals for p in (a, b) if lo < p < hi}
     )
-    starting_value = spot * base + quote
-    scale = max(starting_value, 1.0)
-
-    prices = np.array(basis.checkpointPrices)
-    targets = np.array([float(checkpoint.target) for checkpoint in request.checkpoints])
-    exact = np.array([checkpoint.exact for checkpoint in request.checkpoints])
-
-    def value_delta(prices: NDArray[np.float64]) -> NDArray[np.float64]:
-        range_base, range_quote = amounts_per_liquidity(prices, lower, upper)
-        return prices * (range_base - base_at_spot) + range_quote - quote_at_spot
-
-    hold = prices * base + quote
-    change = value_delta(prices) * max_liquidity
-    for price, hard, target, ceiling, floor in zip(
-        prices, exact, targets, hold, hold + change, strict=True
-    ):
-        if hard and target > ceiling + QUOTE_TOLERANCE:
-            return {
-                "status": "infeasible",
-                "reason": f"At {price:g}, the hold line caps payoff at {ceiling:,.2f} QUOTE. Lower the exact target.",
-            }
-        if hard and target < floor - QUOTE_TOLERANCE:
-            return {
-                "status": "infeasible",
-                "reason": f"At {price:g}, this range reaches a minimum of {floor:,.2f} QUOTE with the current reserve. Raise the exact target or lower the reserve.",
-            }
-
-    # Solve for a fraction of available liquidity and the worst normalized checkpoint error.
-    # With both off-anchor slopes strictly negative, a nonzero capacity gives a unique minimax
-    # fraction. At zero capacity every fraction describes the same hold portfolio.
-    coefficient = change / scale
-    target_delta = (targets - hold) / scale
-    result = linprog(
-        c=[0, 1],
-        A_ub=np.column_stack(
-            (np.r_[coefficient, -coefficient], -np.ones(2 * len(prices)))
-        ),
-        b_ub=np.r_[target_delta, -target_delta],
-        A_eq=np.column_stack((coefficient[exact], np.zeros(exact.sum())))
-        if exact.any()
-        else None,
-        b_eq=target_delta[exact] if exact.any() else None,
-        bounds=[(0, 1), (0, None)],
-        method="highs",
-        options={
-            "primal_feasibility_tolerance": 1e-10,
-            "dual_feasibility_tolerance": 1e-10,
-            "time_limit": 1.0,
-        },
-    )
-    if result.status == 2:
-        return {
-            "status": "infeasible",
-            "reason": "The exact checkpoints require different liquidity amounts. Clear an exact target or change its value.",
-        }
-
-    unavailable = {
-        "status": "unavailable",
-        "reason": "The compiler could not verify this result. Try compiling again.",
-    }
-    if not result.success or not np.isfinite(result.x).all():
-        return unavailable
-
-    liquidity = float(np.clip(result.x[0], 0, 1) * max_liquidity)
-    base_committed = liquidity * base_at_spot
-    quote_committed = liquidity * quote_at_spot
-    free_base, free_quote = base - base_committed, quote - quote_committed
-    compiled = hold + value_delta(prices) * liquidity
-    errors = compiled - targets
-    if (
-        free_base < -BASE_TOLERANCE
-        or free_quote < reserve - QUOTE_TOLERANCE
-        or np.any(np.abs(errors[exact]) > QUOTE_TOLERANCE)
-    ):
-        return unavailable
-
-    range_samples = [
-        price for price in (lower, upper) if basis.domain[0] < price < basis.domain[1]
+    return [
+        (a, b, sum(liq for lower, upper, liq in intervals if lower <= a < upper))
+        for a, b in zip(edges, edges[1:])
     ]
-    samples = np.unique(
-        np.r_[np.linspace(*basis.domain, num=81), range_samples, spot, prices]
+
+
+def inventory_segments(
+    intervals: list[tuple[float, float, float]], lo: float, hi: float
+) -> list[dict]:
+    # Between tick boundaries, the LP token balances have a constant offset
+    # plus active liquidity times sqrt(price) or its reciprocal.
+    result = []
+    for lower, upper, liquidity in segments(intervals, lo, hi):
+        base_offset = quote_offset = 0.0
+        active = 0
+        for a, b, liq in intervals:
+            root_a, root_b = np.sqrt(a), np.sqrt(b)
+            if lower < a:
+                base_offset += liq * (1 / root_a - 1 / root_b)
+            elif lower < b:
+                base_offset -= liq / root_b
+                quote_offset -= liq * root_a
+                active += 1
+            else:
+                quote_offset += liq * (root_b - root_a)
+        result.append(
+            dict(
+                lower=lower,
+                upper=upper,
+                liquidity=liquidity,
+                baseOffset=base_offset,
+                quoteOffset=quote_offset,
+                active=active,
+            )
+        )
+    return result
+
+
+class Model:
+    def __init__(self, basis: "Basis", study: "Study", candidates: list["Candidate"]):
+        self.basis = basis
+        self.study = study
+        self.candidates = candidates
+        self.base = int(basis.base.raw) / 10**basis.base.decimals
+        self.quote = int(basis.quote.raw) / 10**basis.quote.decimals
+        self.spot = basis.spot
+        self.reserve = float(study.reserve)
+        self.prices = np.array(
+            [point.price for point in study.checkpoints], dtype=float
+        )
+        self.targets = np.array([float(point.target) for point in study.checkpoints])
+        self.tolerance = np.array(
+            [
+                float(point.tolerance) if point.pinned else np.inf
+                for point in study.checkpoints
+            ]
+        )
+        self.scale = max(self.spot * self.base + self.quote, 1e-6)
+        self.liq_scale = self.scale / np.sqrt(self.spot)
+        self.hold = self.prices * self.base + self.quote
+        self.x, self.y = self.amounts(np.array([self.spot]))
+        x, y = self.amounts(self.prices)
+        self.change = self.prices[:, None] * (x - self.x) + y - self.y
+        self.existing = [(r.lower, r.upper, r.liquidity) for r in basis.existing or []]
+        self.rows: list[tuple[list[float], float]] = []
+        self.trades: list[tuple[str, float, float, float, float]] = []
+        self.band: tuple[float, float] | None = None
+
+    def amounts(self, prices: NDArray[np.float64]) -> tuple[NDArray, NDArray]:
+        x, y = (np.empty((len(prices), len(self.candidates))) for _ in range(2))
+        for i, candidate in enumerate(self.candidates):
+            x[:, i], y[:, i] = amounts_per_liquidity(
+                prices, candidate.lower, candidate.upper
+            )
+        return x, y
+
+    def constraints(self) -> dict[str, str] | None:
+        if self.reserve > self.quote:
+            shortfall = self.reserve - self.quote
+            return failure(
+                "assets",
+                f"Reserve exceeds the available quote balance by {shortfall:.10g}. Lower the reserve.",
+            )
+        depth = self.study.depth
+        if depth.kind == "none":
+            return None
+        floor, ceiling = self.basis.domain
+        if depth.kind == "band":
+            if not floor <= depth.lower < depth.upper <= ceiling:
+                return failure(
+                    "unsupported", "The liquidity band extends beyond the study domain."
+                )
+            self.band = depth.lower, depth.upper
+            edges = {depth.lower, depth.upper}
+            edges.update(
+                edge
+                for r in self.candidates
+                for edge in (r.lower, r.upper)
+                if depth.lower < edge < depth.upper
+            )
+            edges.update(
+                edge
+                for a, b, _ in self.existing
+                for edge in (a, b)
+                if depth.lower < edge < depth.upper
+            )
+            for start in sorted(edges)[:-1]:
+                self.rows.append(
+                    (
+                        [float(r.lower <= start < r.upper) for r in self.candidates],
+                        depth.minimum,
+                    )
+                )
+            return None
+        if self.basis.existing is None or self.basis.feePpm is None:
+            return failure(
+                "unsupported",
+                "Trade capacity needs complete tick coverage and supported fixed fees.",
+            )
+        step = depth.maxMove / 100
+        directions = (
+            ("base", "quote") if depth.direction == "both" else (depth.direction,)
+        )
+        for direction in directions:
+            bound = self.spot * (1 - step if direction == "base" else 1 + step)
+            lo, hi = min(bound, self.spot), max(bound, self.spot)
+            if not floor <= lo < hi <= ceiling or not self.covered(lo, hi):
+                return failure(
+                    "unsupported",
+                    "The terminal price bound extends beyond verified tick coverage.",
+                )
+            gross = float(depth.baseInput if direction == "base" else depth.quoteInput)
+            net = gross * (1 - self.basis.feePpm / 1_000_000)
+            existing = sum(
+                liq * overlap(direction, lo, hi, a, b) for a, b, liq in self.existing
+            )
+            coefficients = [
+                overlap(direction, lo, hi, r.lower, r.upper) for r in self.candidates
+            ]
+            self.rows.append((coefficients, net - existing))
+            self.trades.append((direction, gross, net, bound, existing))
+        return None
+
+    def covered(self, lo: float, hi: float) -> bool:
+        cursor = lo
+        for a, b, _ in self.existing:
+            if a <= cursor < b:
+                cursor = b
+            if cursor >= hi:
+                return True
+        return False
+
+    def hard_valid(self, errors: NDArray, liquidity: NDArray) -> bool:
+        pin_noise = max(self.scale * 4e-14, 1e-12)
+        if np.any(np.abs(errors) > self.tolerance + pin_noise):
+            return False
+        for row, needed in self.rows:
+            actual = float(np.dot(row, liquidity))
+            if actual < needed - max(abs(needed) * 4e-14, 1e-12):
+                return False
+        return True
+
+    def trade_metrics(
+        self, intervals: list[tuple[float, float, float]]
+    ) -> list[dict] | None:
+        metrics = []
+        for direction, gross, net, bound, existing in self.trades:
+            up = direction == "quote"
+            lo, hi = sorted((self.spot, bound))
+            combined = segments(self.existing + intervals, lo, hi)
+            remaining, out = net, 0.0
+            terminal = self.spot
+            # A zero-liquidity interval does not prove a bounded executable path.
+            # Refuse to produce a trade result if the input must cross such a gap.
+            for a, b, liq in combined if up else reversed(combined):
+                if liq <= 0:
+                    return None
+                take = min(remaining, liq * overlap(direction, lo, hi, a, b))
+                root = (
+                    np.sqrt(a) + take / liq if up else 1 / (1 / np.sqrt(b) + take / liq)
+                )
+                terminal = min(b, max(a, root**2))
+                if up:
+                    out += liq * overlap("base", a, terminal, a, terminal)
+                else:
+                    out += liq * overlap("quote", terminal, b, terminal, b)
+                remaining -= take
+                if remaining <= max(net * 4e-14, 1e-12):
+                    break
+            if remaining > max(net * 4e-14, 1e-12):
+                return None
+            metrics.append(
+                dict(
+                    direction=direction,
+                    input=gross,
+                    fee=gross - net,
+                    existingCapacity=existing,
+                    proposedCapacity=sum(
+                        liq * overlap(direction, lo, hi, a, b)
+                        for a, b, liq in intervals
+                    ),
+                    terminal=terminal,
+                    move=abs(terminal / self.spot - 1) * 100,
+                    averagePrice=(gross / out if up else out / gross)
+                    if out > 0 and gross > 0
+                    else None,
+                )
+            )
+        return metrics
+
+
+def optimize(
+    basis: "Basis", study: "Study", candidates: list["Candidate"]
+) -> dict[str, object]:
+    model = Model(basis, study, candidates)
+    problem = model.constraints()
+    if problem:
+        return {"supports": [], "continuous": [None] * 4, "failures": [problem] * 4}
+
+    count = len(candidates)
+    value = model.change * (model.liq_scale / model.scale)
+    delta = (model.targets - model.hold) / model.scale
+    hard = np.isfinite(model.tolerance)
+    ap, bp = np.r_[value, -value], np.r_[delta, -delta]
+    assets = np.r_[model.x * model.spot, model.y] * (model.liq_scale / model.scale)
+    asset_bounds = [
+        model.base * model.spot / model.scale,
+        (model.quote - model.reserve) / model.scale,
+    ]
+    depth_rows = []
+    depth_bounds = []
+    for row, needed in model.rows:
+        row = np.array(row) * model.liq_scale
+        scale = max(np.max(row, initial=0), abs(needed), 1e-12)
+        depth_rows.append(-row / scale)
+        depth_bounds.append(-needed / scale)
+    fixed_rows = np.concatenate(
+        (
+            assets,
+            value[hard],
+            -value[hard],
+            np.reshape(depth_rows, (len(depth_rows), count)),
+        )
     )
-    hold_samples = samples * base + quote
-    compiled_samples = hold_samples + value_delta(samples) * liquidity
-    return {
-        "status": "compiled",
-        "startingValue": starting_value,
-        "maxError": float(np.max(np.abs(errors))),
-        "freeBase": max(0, free_base),
-        "freeQuote": max(0, free_quote),
-        "position": {
-            "lowerPrice": lower,
-            "upperPrice": upper,
-            "liquidity": liquidity,
-            "baseCommitted": base_committed,
-            "quoteCommitted": quote_committed,
+    band = model.tolerance[hard] / model.scale
+    fixed_bounds = np.r_[
+        asset_bounds, delta[hard] + band, -delta[hard] + band, depth_bounds
+    ]
+    all_rows = np.c_[
+        np.concatenate((ap, fixed_rows)),
+        np.r_[-np.ones(len(ap)), np.zeros(len(fixed_rows))],
+    ]
+    all_bounds = np.r_[bp, fixed_bounds]
+    capital = assets.sum(axis=0)
+    supports = []
+    best: list[float | None] = [None] * 4
+    failures = []
+    deadline = monotonic() + 2.5
+    numerical = False
+
+    for size in CEILINGS:
+        for support in combinations(range(count), size):
+            if not support:
+                if not model.hard_valid(-delta * model.scale, np.zeros(count)):
+                    continue
+                values = np.array([])
+            else:
+                columns = [*support, count]
+                matrix = all_rows[:, columns]
+                if monotonic() >= deadline:
+                    return {
+                        "supports": [],
+                        "continuous": [None] * 4,
+                        "failures": [
+                            failure(
+                                "timeout",
+                                "The compiler timed out while comparing ranges. Try again.",
+                            )
+                        ]
+                        * 4,
+                    }
+                options = {
+                    "primal_feasibility_tolerance": TOL,
+                    "dual_feasibility_tolerance": TOL,
+                    "time_limit": max(0.001, deadline - monotonic()),
+                }
+                result = linprog(
+                    np.r_[np.zeros(size), 1],
+                    A_ub=matrix,
+                    b_ub=all_bounds,
+                    bounds=(0, None),
+                    method="highs",
+                    options=options,
+                )
+                if result.status == 2:
+                    continue
+                if not result.success or not np.isfinite(result.x).all():
+                    numerical = True
+                    continue
+                # Keep the minimax optimum, then spend the least quote-equivalent capital.
+                # Fixed canonical column order resolves remaining solver degeneracy.
+                if monotonic() >= deadline:
+                    numerical = True
+                    continue
+                tied = linprog(
+                    np.r_[capital[list(support)], 0],
+                    A_ub=matrix,
+                    b_ub=all_bounds,
+                    bounds=[(0, None)] * size + [(0, float(max(0, result.fun)))],
+                    method="highs",
+                    options=options,
+                )
+                values = np.maximum(0, (tied.x if tied.success else result.x)[:-1])
+            liquidity = values * model.liq_scale
+            error = float(
+                np.max(
+                    np.abs(
+                        model.change[:, list(support)] @ liquidity
+                        + model.hold
+                        - model.targets
+                    ),
+                    initial=0,
+                )
+            )
+            supports.append(
+                {"indices": support, "liquidities": liquidity.tolist(), "error": error}
+            )
+            if best[size] is None or error < best[size]:
+                best[size] = error
+        if size and best[size - 1] is not None:
+            best[size] = (
+                best[size - 1]
+                if best[size] is None
+                else min(best[size], best[size - 1])
+            )
+        if best[size] is not None:
+            failures.append(None)
+        elif model.rows:
+            failures.append(
+                failure(
+                    "liquidity",
+                    "The requested depth and active constraints exceed what these balances and ranges can provide. Reduce depth or change the ceiling.",
+                )
+            )
+        else:
+            failures.append(
+                failure(
+                    "resolution",
+                    "The available ranges at this ceiling cannot meet the pinned tolerances. Change the ceiling or edit a pin.",
+                )
+            )
+    if numerical:
+        return {
+            "supports": [],
+            "continuous": [None] * 4,
+            "failures": [
+                failure(
+                    "solver",
+                    "The compiler could not verify every range support. Try again.",
+                )
+            ]
+            * 4,
         }
-        if liquidity > 0
-        else None,
-        "checkpoints": [
-            {"price": price, "target": target, "compiled": payoff, "difference": error}
-            for price, target, payoff, error in zip(
-                prices, targets, compiled, errors, strict=True
+    return {"supports": supports, "continuous": best, "failures": failures}
+
+
+def evaluate(payload: "EvaluationInput") -> list[object]:
+    model = Model(payload.basis, payload.study, payload.candidates)
+    problem = model.constraints()
+    if problem:
+        return [problem] * 4
+    options = []
+    for rounded in payload.rounded:
+        ranges = rounded.positions
+        candidate_index = {tuple(r.ticks): i for i, r in enumerate(model.candidates)}
+        liquidity = np.zeros(len(model.candidates))
+        for position in ranges:
+            liquidity[candidate_index[tuple(position.ticks)]] = position.liquidity
+        free_base = int(rounded.freeBaseRaw) / 10**model.basis.base.decimals
+        free_quote = int(rounded.freeQuoteRaw) / 10**model.basis.quote.decimals
+        if free_quote < model.reserve:
+            continue
+        lx, ly = model.amounts(model.prices)
+        checkpoints = (
+            model.prices * (free_base + lx @ liquidity) + free_quote + ly @ liquidity
+        )
+        errors = checkpoints - model.targets
+        anchor = (
+            model.spot * (free_base + (model.x @ liquidity)[0])
+            + free_quote
+            + (model.y @ liquidity)[0]
+        )
+        rounding_budget = sum(
+            model.spot * 10**-model.basis.base.decimals
+            + 10**-model.basis.quote.decimals
+            for _ in ranges
+        )
+        if (
+            abs(anchor - model.scale)
+            > rounding_budget + max(model.scale * 4e-14, 1e-12)
+            and model.spot * model.base + model.quote >= 1e-6
+        ):
+            continue
+        if not model.hard_valid(errors, liquidity):
+            continue
+        intervals = [(r.lower, r.upper, r.liquidity) for r in ranges]
+        trades = model.trade_metrics(intervals)
+        if trades is None:
+            continue
+        cost = (model.base - free_base) * model.spot + model.quote - free_quote
+        maximum = float(np.max(np.abs(errors), initial=0))
+        options.append(
+            (
+                maximum,
+                len(ranges),
+                cost,
+                tuple((r.ticks, int(r.liquidityRaw)) for r in ranges),
+                rounded,
+                free_base,
+                free_quote,
+                liquidity,
+                checkpoints,
+                errors,
+                intervals,
+                trades,
             )
-        ],
-        "curve": [
-            {"price": price, "hold": reference, "compiled": payoff}
-            for price, reference, payoff in zip(
-                samples, hold_samples, compiled_samples, strict=True
+        )
+
+    results = []
+    for ceiling in CEILINGS:
+        possible = [option for option in options if option[1] <= ceiling]
+        if not possible:
+            results.append(
+                payload.failures[ceiling]
+                or failure(
+                    "rounding",
+                    "No checked plan at this ceiling still meets all hard requirements after integer rounding and route checks. Change the ceiling or adjust a requirement.",
+                )
             )
-        ],
-    }
+            continue
+        minimum = min(option[0] for option in possible)
+        near = [
+            option
+            for option in possible
+            if option[0] <= minimum + max(model.scale * 4e-14, 1e-12)
+        ]
+        choice = min(near, key=lambda option: option[1:4])
+        (
+            maximum,
+            _,
+            _,
+            _,
+            rounded,
+            free_base,
+            free_quote,
+            liquidity,
+            checkpoints,
+            errors,
+            intervals,
+            trades,
+        ) = choice
+        lo, hi = model.basis.domain
+        samples = np.unique(
+            np.r_[
+                np.linspace(lo, hi, 129),
+                model.spot,
+                model.prices,
+                [p for a, b, _ in intervals for p in (a, b) if lo < p < hi],
+            ]
+        )
+        x, y = model.amounts(samples)
+        principal = samples * (free_base + x @ liquidity) + free_quote + y @ liquidity
+        proposed = inventory_segments(intervals, lo, hi)
+        band_minimum = (
+            min(liq for _, _, liq in segments(intervals, *model.band))
+            if model.band
+            else None
+        )
+        results.append(
+            {
+                **rounded.model_dump(exclude={"continuousError"}),
+                "status": "compiled",
+                "continuousError": payload.continuous[ceiling],
+                "maxError": maximum,
+                "freeBase": free_base,
+                "freeQuote": free_quote,
+                "checkpoints": [
+                    dict(id=point.id, compiled=value, difference=error)
+                    for point, value, error in zip(
+                        model.study.checkpoints, checkpoints, errors, strict=True
+                    )
+                ],
+                "curve": [
+                    dict(price=price, hold=hold, compiled=value)
+                    for price, hold, value in zip(
+                        samples,
+                        samples * model.base + model.quote,
+                        principal,
+                        strict=True,
+                    )
+                ],
+                "proposed": proposed,
+                "trades": trades,
+                "bandMinimum": band_minimum,
+                "bandLower": model.band[0] if model.band else None,
+                "bandUpper": model.band[1] if model.band else None,
+            }
+        )
+    return results

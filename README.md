@@ -1,6 +1,6 @@
 # Contour
 
-Contour is a payoff-first studio for concentrated liquidity. Open The Commons in the Example workspace, edit a payoff checkpoint or the quote reserve, and compile the study. The canvas compares the requested payoff with holding the starting assets and with the compiled principal.
+Contour is a payoff-first studio for concentrated liquidity. Open The Commons, adjust the payoff and reserve, and compare allocations with up to three ranges. Scrub the price to see how the modeled inventory changes.
 
 ## Run Studio
 
@@ -12,9 +12,9 @@ uv sync --project services/compiler --locked
 pnpm dev
 ```
 
-Studio opens at [localhost:5173](http://127.0.0.1:5173). The Example uses synthetic balances and one tick-aligned candidate. Results describe fee-exclusive principal and are for evaluation only.
+Studio opens at [localhost:5173](http://127.0.0.1:5173). Use the Example workspace or open a live Sepolia or Hedera Testnet pool under **Pool context**. Enter an EVM address to read its balances, or use the labeled example balances. Studio runs in evaluation mode.
 
-React sends the current study to Fastify, which validates it and passes the fixed basis to the loopback Python compiler. SciPy HiGHS minimizes the largest checkpoint error while preserving the starting assets, the quote reserve and exact checkpoints. The compiler can select zero liquidity and hold the assets.
+Fastify binds each study to a bounded pool snapshot. SciPy HiGHS compares tick-aligned allocations against the reserve, pinned checkpoints and market capacity. Studio displays plans after rechecking their integer token commitments.
 
 Run `pnpm test` for numerical and live compiler pipeline tests. Install Chromium with `pnpm exec playwright install chromium`, then run `pnpm test:browser`. For a local production preview, run `pnpm build` and `pnpm start`. The Docker image serves that profile on port 4174 with readiness at `/healthz`.
 

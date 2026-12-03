@@ -1,22 +1,27 @@
 import assert from 'node:assert/strict'
 import {
   createPublicClient,
-  encodeAbiParameters,
-  getAddress,
   getContract,
   http,
-  keccak256,
   parseAbi,
   parseUnits,
-  toHex,
   zeroAddress,
 } from 'viem'
 import type { Address } from 'viem'
 import { hederaTestnet, sepolia } from 'viem/chains'
+import {
+  hederaAddress,
+  saucerFactory,
+  saucerPool,
+  sepoliaKey,
+  sepoliaPoolId,
+  stateView,
+  v4StateViewAddress,
+} from '../packages/protocol/pools.ts'
 
 const v4 = {
   poolManager: '0xE03A1074c86CFeDd5C142C4F04F1a1536e203543',
-  stateView: '0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c',
+  stateView: v4StateViewAddress,
   positionManager: '0x429ba70129df741B2Ca2a85BC3A2a3328e5c09b4',
   quoter: '0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244',
   permit2: '0x000000000022D473030F116dDEE9F6B43aC78BA3',
@@ -31,32 +36,14 @@ const saucerIds = {
   whbarToken: 15058,
   sauce: 1183558,
 }
-const hederaAddress = (number: number) =>
-  getAddress(toHex(number, { size: 20 }))
 const mirror = 'https://testnet.mirrornode.hedera.com/api/v1'
 const tokenAbi = parseAbi(['function decimals() view returns (uint8)'])
 
 // ABI sources are linked with the smoke evidence in the README.
-const stateView = parseAbi([
-  'function getSlot0(bytes32 poolId) view returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee)',
-  'function getLiquidity(bytes32 poolId) view returns (uint128 liquidity)',
-  'function getTickBitmap(bytes32 poolId, int16 tick) view returns (uint256 bitmap)',
-  'function getTickLiquidity(bytes32 poolId, int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet)',
-])
 const uniQuoter = parseAbi([
   'struct PoolKey { address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks; }',
   'struct QuoteExactSingleParams { PoolKey poolKey; bool zeroForOne; uint128 exactAmount; bytes hookData; }',
   'function quoteExactInputSingle(QuoteExactSingleParams params) returns (uint256 amountOut, uint256 gasEstimate)',
-])
-const saucerFactory = parseAbi([
-  'function getPool(address tokenA, address tokenB, uint24 fee) view returns (address pool)',
-])
-const saucerPool = parseAbi([
-  'function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)',
-  'function liquidity() view returns (uint128)',
-  'function tickSpacing() view returns (int24)',
-  'function tickBitmap(int16 wordPosition) view returns (uint256)',
-  'function ticks(int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet, uint256 feeGrowthOutside0X128, uint256 feeGrowthOutside1X128, int56 tickCumulativeOutside, uint160 secondsPerLiquidityOutsideX128, uint32 secondsOutside, bool initialized)',
 ])
 const saucerQuoter = parseAbi([
   'struct QuoteExactInputSingleParams { address tokenIn; address tokenOut; uint256 amountIn; uint24 fee; uint160 sqrtPriceLimitX96; }',
@@ -128,33 +115,9 @@ async function checkSepolia() {
   )
   print('Sepolia deployments', { blockNumber, ...v4 })
 
-  const usdc = getAddress('0x1c7d4b196cb0c7b01d743fbc6116a902379c7238')
-  const weth = getAddress('0xfff9976782d46cc05630d1f6ebab18b2324d6b14')
-  const poolKey = {
-    currency0: usdc,
-    currency1: weth,
-    fee: 3000,
-    tickSpacing: 60,
-    hooks: zeroAddress,
-  }
-  const poolId = keccak256(
-    encodeAbiParameters(
-      [
-        { type: 'address' },
-        { type: 'address' },
-        { type: 'uint24' },
-        { type: 'int24' },
-        { type: 'address' },
-      ],
-      [
-        poolKey.currency0,
-        poolKey.currency1,
-        poolKey.fee,
-        poolKey.tickSpacing,
-        poolKey.hooks,
-      ],
-    ),
-  )
+  const poolKey = sepoliaKey
+  const poolId = sepoliaPoolId
+  const { currency0: usdc, currency1: weth } = poolKey
   const view = getContract({ address: v4.stateView, abi: stateView, client })
   const atBlock = { blockNumber }
   const [
