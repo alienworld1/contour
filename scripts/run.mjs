@@ -1,0 +1,129 @@
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const project = fileURLToPath(new URL('../services/compiler/', import.meta.url))
+const python =
+  project +
+  (process.platform === 'win32'
+    ? '.venv/Scripts/python.exe'
+    : '.venv/bin/python')
+const mode = process.argv[2]
+const compilerPort =
+  process.env.CONTOUR_COMPILER_PORT ?? (mode === 'test' ? '18765' : '8765')
+const gatewayPort = process.env.PORT ?? (mode === 'test' ? '14174' : '4174')
+const env = {
+  ...process.env,
+  CONTOUR_COMPILER_PORT: compilerPort,
+  PORT: gatewayPort,
+  CONTOUR_SERVE_STUDIO: mode === 'start' ? '1' : '0',
+  // Small LPs do not benefit from multithreaded BLAS.
+  OPENBLAS_NUM_THREADS: '1',
+  OMP_NUM_THREADS: '1',
+}
+
+const services = new Set()
+let stopping = false
+
+function stop(signal = 'SIGTERM') {
+  stopping = true
+  for (const child of services) child.kill(signal)
+}
+
+function launch(command, args, options = {}, service = true) {
+  const child = spawn(command, args, { env, stdio: 'inherit', ...options })
+  services.add(child)
+  child.once('error', (error) => {
+    console.error(error.message)
+    process.exitCode = 1
+    stop()
+  })
+  child.once('exit', (code) => {
+    services.delete(child)
+    if (stopping) return
+    if (service || code !== 0) {
+      process.exitCode = code || 1
+      stop()
+    }
+  })
+  return child
+}
+
+async function ready(port) {
+  const deadline = Date.now() + (mode === 'start' ? 120_000 : 15_000)
+  while (!stopping && Date.now() < deadline) {
+    try {
+      if (
+        (
+          await fetch('http://127.0.0.1:' + port + '/healthz', {
+            signal: AbortSignal.timeout(1000),
+          })
+        ).ok
+      )
+        return
+    } catch {
+      // Processes may still be opening their listener.
+    }
+    await delay(400)
+  }
+  throw new Error('Runtime did not become ready on port ' + port + '.')
+}
+
+async function run() {
+  if (!existsSync(python))
+    throw new Error('Run uv sync --project services/compiler first.')
+  launch(
+    python,
+    [
+      '-m',
+      'uvicorn',
+      'contour_core.api:app',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      compilerPort,
+      '--no-access-log',
+    ],
+    { cwd: project },
+  )
+  await ready(compilerPort)
+  launch(process.execPath, ['apps/server/index.ts'])
+  await ready(gatewayPort)
+
+  if (mode === 'dev') {
+    launch(process.execPath, ['node_modules/vite/bin/vite.js'])
+  } else if (mode === 'test') {
+    const apiTests = launch(
+      process.execPath,
+      ['--test', 'tests/compile.test.ts'],
+      {},
+      false,
+    )
+    const compilerTests = launch(
+      python,
+      ['-m', 'pytest', '-q'],
+      { cwd: project },
+      false,
+    )
+    await Promise.all(
+      [apiTests, compilerTests].map(
+        (child) =>
+          new Promise((resolve) => {
+            child.once('exit', resolve)
+            child.once('error', resolve)
+          }),
+      ),
+    )
+    stop()
+  }
+}
+
+process.once('SIGINT', () => stop('SIGTERM'))
+process.once('SIGTERM', () => stop('SIGTERM'))
+run().catch((error) => {
+  if (stopping) return
+  console.error(error.message)
+  process.exitCode = 1
+  stop()
+})

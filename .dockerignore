@@ -1,0 +1,14 @@
+.git
+.agents
+.codex
+.aws
+agent-docs
+AGENTS.md
+.env*
+**/.env*
+**/node_modules
+**/.venv
+**/dist
+**/__pycache__
+test-results
+playwright-report

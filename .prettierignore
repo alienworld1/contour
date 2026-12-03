@@ -1,0 +1,7 @@
+agent-docs/
+AGENTS.md
+**/dist/
+**/.venv/
+pnpm-lock.yaml
+playwright-report/
+test-results/
