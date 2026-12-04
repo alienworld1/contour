@@ -20,6 +20,8 @@ import type {
 } from '../../../packages/contracts/compile.ts'
 import { AmountField } from './mandate.tsx'
 import { compact, measure } from './study.ts'
+import type { HederaReceiptEvidence } from './recorded-committee.ts'
+import { CheckIcon, DownloadIcon, ExternalLinkIcon } from './icons.tsx'
 
 type DisplayBasis = {
   base: { symbol: string }
@@ -200,12 +202,12 @@ export function overlayFor(run: CommitteeRun, plan: Plan): Overlay {
   }
 }
 
-function RoleMark({ style }: { style: Overlay['style'] }) {
+export function RoleMark({ style }: { style: Overlay['style'] }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="24"
-      height="24"
+      width="22"
+      height="22"
       className={'role-mark ' + style}
       aria-hidden="true"
     >
@@ -254,28 +256,52 @@ function DecisionPlot({
   select: (id: string) => void
   metricLabel: string
 }) {
+  const tradeMode = run.request.design.depth.kind === 'trade'
   const points = run.plans.map((p) => ({
     plan: p,
     depth: marketMetric(p, basis.spot),
   }))
+  const sorted = points.toSorted(
+    (a, b) =>
+      a.plan.maxError - b.plan.maxError ||
+      (tradeMode ? a.depth - b.depth : b.depth - a.depth),
+  )
+  const frontier: typeof sorted = []
+  for (const item of sorted) {
+    const prev = frontier.at(-1)
+    if (!prev) {
+      frontier.push(item)
+      continue
+    }
+    const betterDepth = tradeMode
+      ? item.depth < prev.depth - 1e-9
+      : item.depth > prev.depth + 1e-9
+    if (betterDepth) frontier.push(item)
+  }
+
   const x = scaleLinear(
     [0, Math.max(1e-12, ...points.map(({ plan }) => plan.maxError))],
-    [50, 282],
+    [52, 286],
   ).nice()
   const y = scaleLinear(
     [0, Math.max(1e-12, ...points.map(({ depth }) => depth))],
-    [121, 17],
+    [124, 18],
   ).nice()
   return (
     <figure className="decision-plot">
       <figcaption>
-        {metricLabel} ·{' '}
-        {run.request.design.depth.kind === 'trade'
-          ? 'less movement is better'
-          : 'higher is deeper'}
+        <span>
+          {metricLabel} ·{' '}
+          {tradeMode ? 'less movement is better' : 'higher is deeper'}
+        </span>
+        {frontier.length >= 2 && (
+          <span className="frontier-legend">
+            <i /> Evaluated frontier
+          </span>
+        )}
       </figcaption>
       <svg
-        viewBox="0 0 304 164"
+        viewBox="0 0 308 168"
         role="img"
         aria-label={
           metricLabel +
@@ -286,36 +312,44 @@ function DecisionPlot({
           <g key={value}>
             <line
               className="grid-line"
-              x1={50}
-              x2={282}
+              x1={52}
+              x2={286}
               y1={y(value)}
               y2={y(value)}
             />
             <text
               className="axis-text"
               textAnchor="end"
-              x={44}
+              x={46}
               y={y(value) + 3}
             >
               {compact.format(value)}
             </text>
           </g>
         ))}
-        <path className="plot-axis" d="M50 17V121H282" />
+        <path className="plot-axis" d="M52 18V124H286" />
         {x.ticks(3).map((value) => (
           <text
             key={value}
             className="axis-text"
             textAnchor="middle"
             x={x(value)}
-            y={136}
+            y={139}
           >
             {compact.format(value)}
           </text>
         ))}
-        <text className="axis-text" textAnchor="middle" x={166} y={153}>
+        <text className="axis-text" textAnchor="middle" x={169} y={156}>
           Max error ({basis.quote.symbol})
         </text>
+        {frontier.length >= 2 && (
+          <polyline
+            className="frontier-line"
+            points={frontier
+              .map(({ plan, depth }) => `${x(plan.maxError)},${y(depth)}`)
+              .join(' ')}
+          />
+        )}
         {points.map(({ plan, depth }) => {
           const { style } = overlayFor(run, plan)
           return (
@@ -341,11 +375,11 @@ function DecisionPlot({
                   <circle className="decision-ring" r="8" />
                 )}
               {style === 'cfo' ? (
-                <rect x="-3" y="-3" width="6" height="6" />
+                <rect x="-3.5" y="-3.5" width="7" height="7" />
               ) : style === 'maker' ? (
-                <rect x="-4" y="-2" width="8" height="4" />
+                <rect x="-4.5" y="-2.25" width="9" height="4.5" />
               ) : (
-                <circle r="3" />
+                <circle r="3.5" />
               )}
             </g>
           )
@@ -461,6 +495,57 @@ function ComparisonTable({
   )
 }
 
+export function HederaReceiptStrip({
+  receipt,
+}: {
+  receipt: HederaReceiptEvidence
+}) {
+  return (
+    <section
+      className="hedera-receipt-strip"
+      aria-label="Hedera execution and HCS decision receipt"
+    >
+      <div className="receipt-strip-steps">
+        <span>
+          <CheckIcon size={13} /> Hedera Testnet
+        </span>
+        <span>
+          <CheckIcon size={13} /> Authorized Agent
+        </span>
+        <span>
+          <CheckIcon size={13} /> SaucerSwap V2 (
+          {receipt.mints.map((m) => `#${m.serial}`).join(', ')})
+        </span>
+        <span>
+          <CheckIcon size={13} /> HCS Decision #{receipt.decisionSequence} &amp;
+          Outcome #{receipt.outcomeSequence}
+        </span>
+      </div>
+      <div className="receipt-strip-links">
+        {receipt.mints.map((mint) => (
+          <a
+            key={mint.serial}
+            href={mint.hashscanUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Mint #{mint.serial} <ExternalLinkIcon size={12} />
+          </a>
+        ))}
+        <a href={receipt.decisionUrl} target="_blank" rel="noreferrer">
+          HCS #{receipt.decisionSequence} <ExternalLinkIcon size={12} />
+        </a>
+        <a href={receipt.outcomeUrl} target="_blank" rel="noreferrer">
+          Outcome #{receipt.outcomeSequence} <ExternalLinkIcon size={12} />
+        </a>
+        <a href={receipt.topicUrl} target="_blank" rel="noreferrer">
+          Topic {receipt.topicId} <ExternalLinkIcon size={12} />
+        </a>
+      </div>
+    </section>
+  )
+}
+
 export function CommitteeResults({
   run,
   stale,
@@ -470,6 +555,8 @@ export function CommitteeResults({
   compare,
   clarify,
   walletReview,
+  hederaReceipt,
+  onApplyPlan,
 }: {
   run: CommitteeRun
   stale: boolean
@@ -479,6 +566,8 @@ export function CommitteeResults({
   compare: (id: string | undefined) => void
   clarify: (field: string) => void
   walletReview: boolean
+  hederaReceipt?: HederaReceiptEvidence
+  onApplyPlan?: (plan: Plan) => void
 }) {
   const basis: DisplayBasis = {
     spot: run.context.spot,
@@ -521,7 +610,7 @@ export function CommitteeResults({
         </p>
         {run.events.length > 0 && (
           <details>
-            <summary>Session activity</summary>
+            <summary>Session activity ({run.events.length})</summary>
             <ol>
               {run.events.map(({ at, stage, detail }, index) => (
                 <li key={at + index}>
@@ -542,39 +631,50 @@ export function CommitteeResults({
           <div className="committee-role">
             <RoleMark style="chair" />
             <h3>{labels[result.kind]}</h3>
+            {result.kind === 'HOLD' && (
+              <span className="decision-chip hold">0 trades</span>
+            )}
           </div>
           {decidedPlan ? (
             <>
-              <p>
+              <p className="outcome-metrics">
                 {measure.format(decidedPlan.maxError)} {basis.quote.symbol} max
                 error · {measure.format(decidedPlan.freeQuote)}{' '}
                 {basis.quote.symbol} free · {decidedPlan.positions.length}{' '}
-                positions
-              </p>
-              <p>
-                {metricLabel} ·{' '}
+                positions · {metricLabel}{' '}
                 {measure.format(marketMetric(decidedPlan, basis.spot))}
               </p>
-              <details>
-                <summary>Chair’s note</summary>
-                <p>{result.explanation}</p>
-              </details>
+              <p className="chair-explanation">{result.explanation}</p>
             </>
           ) : (
-            <p>{result.explanation}</p>
+            <p className="chair-explanation">{result.explanation}</p>
           )}
           {run.request.preferences.priority && (
-            <p>
+            <p className="priority-note">
               Priority · {objectiveLabels[run.request.preferences.priority]}
             </p>
           )}
           {'planId' in result && (
-            <p>
-              Decision plan <code>{result.planId.slice(0, 6)}</code>
-              {result.kind === 'SELECT' && walletReview && !stale
-                ? ' · Review exact terms before signing'
-                : ''}
-            </p>
+            <div className="toolbar-buttons">
+              <span className="plan-ref-tag">
+                Decision plan <code>{result.planId.slice(0, 6)}</code>
+                {result.kind === 'SELECT' && walletReview && !stale
+                  ? ' · Review exact terms before signing'
+                  : ''}
+              </span>
+              {result.kind === 'SELECT' &&
+                decidedPlan &&
+                onApplyPlan &&
+                !stale && (
+                  <button
+                    type="button"
+                    className="quiet-action primary-action"
+                    onClick={() => onApplyPlan(decidedPlan)}
+                  >
+                    Apply to Studio
+                  </button>
+                )}
+            </div>
           )}
           {result.kind === 'CLARIFY' && (
             <button
@@ -594,6 +694,7 @@ export function CommitteeResults({
               Edit mandate
             </button>
           )}
+          {hederaReceipt && <HederaReceiptStrip receipt={hederaReceipt} />}
         </section>
       )}
       {run.proposals.length > 0 && (
@@ -624,14 +725,11 @@ export function CommitteeResults({
                   <p>
                     {objectiveLabels[proposal.objective]} · {proposal.rationale}
                   </p>
-                  <p>
+                  <p className="proposal-metrics">
                     {measure.format(allocation.maxError)} {basis.quote.symbol}{' '}
                     error · {measure.format(allocation.freeQuote)}{' '}
                     {basis.quote.symbol} free · {allocation.positions.length}{' '}
-                    positions
-                  </p>
-                  <p>
-                    {metricLabel} ·{' '}
+                    pos · {metricLabel}{' '}
                     {measure.format(marketMetric(allocation, basis.spot))}
                   </p>
                   <button
@@ -647,19 +745,19 @@ export function CommitteeResults({
               )
             })}
           {run.challenges.length > 0 && (
-            <details>
-              <summary>Challenges</summary>
+            <div className="challenge-list">
+              <h4>Challenges &amp; revisions</h4>
               <ul>
                 {run.challenges.map(({ role, targetId, reason, revision }) => (
                   <li key={role}>
-                    {role} on <code>{targetId.slice(0, 6)}</code> · {reason}{' '}
-                    Requested{' '}
+                    <strong>{role}</strong> on{' '}
+                    <code>{targetId.slice(0, 6)}</code> · {reason} Requested{' '}
                     {objectiveLabels[revision.objective].toLowerCase()} at
                     ceiling {revision.ceiling}.
                   </li>
                 ))}
               </ul>
-            </details>
+            </div>
           )}
         </section>
       )}
@@ -685,9 +783,10 @@ export function CommitteeResults({
           {run.status !== 'running' && (
             <button
               type="button"
-              className="quiet-action"
+              className="quiet-action icon-action"
               onClick={() => downloadEvaluation(run)}
             >
+              <DownloadIcon size={14} />
               Download evaluation
             </button>
           )}

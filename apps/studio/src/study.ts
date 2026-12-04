@@ -33,25 +33,40 @@ export const editable = (value: number) =>
 export const templates = [
   {
     name: 'The Commons',
-    description: 'Provide two-sided depth and retain a treasury reserve.',
-    reserve: 0.45,
-    knots: [0.035, 0.105, 0.27, 0.46],
+    description:
+      'Provide balanced two-sided depth while retaining a treasury reserve.',
+    reserve: 0.4,
+    downWeight: 0.72,
+    upWeight: 0.68,
   },
   {
     name: 'The Staircase',
-    description: 'Convert inventory gradually as price rises.',
-    reserve: 0.25,
-    knots: [0.012, 0.046, 0.225, 0.55],
+    description:
+      'Convert volatile inventory gradually into quote as price rises.',
+    reserve: 0.2,
+    downWeight: 0.28,
+    upWeight: 0.94,
   },
   {
     name: 'The Anchor',
-    description: 'Keep most of the quote balance available to spend.',
-    reserve: 0.75,
-    knots: [0.016, 0.032, 0.15, 0.24],
+    description: 'Keep most quote assets free outside positions.',
+    reserve: 0.7,
+    downWeight: 0.55,
+    upWeight: 0.36,
   },
 ] as const
 
 export type Template = (typeof templates)[number]['name'] | 'Manual study'
+
+export function defaultPreferences(basis: Snapshot): Preferences {
+  const portfolio = holdValue(basis, basis.spot)
+  const latitude = Math.max(0.001, Number((portfolio * 0.025).toPrecision(2)))
+  return {
+    priority: 'payoff',
+    payoffLatitude: editable(latitude),
+    unresolved: [],
+  }
+}
 
 export function fromTemplate(basis: Snapshot, name: Template): Study {
   if (basis.market === 'concavity' && name === 'The Commons') {
@@ -85,46 +100,79 @@ export function fromTemplate(basis: Snapshot, name: Template): Study {
     }
   }
   const template = templates.find((entry) => entry.name === name)
-  const checkpoints = [
-    basis.spot - (basis.spot - basis.domain[0]) * (5 / 6),
-    basis.spot + (basis.domain[1] - basis.spot) * (5 / 6),
-  ].map((price, index) => ({
-    id: index === 0 ? 'left' : 'right',
-    price: Number(editable(price)),
-    target: editable(
-      Math.max(
-        0,
-        holdValue(basis, price) -
-          holdValue(basis, basis.spot) * (template?.knots[index] ?? 0),
-      ),
-    ),
-    pinned: false,
-    tolerance: '0',
-  }))
   const quote = tokenAmount(basis.quote)
   const base = tokenAmount(basis.base)
-  const tradeFraction = basis.market === 'example' ? 0.2 : 0.02
+  const reserveRatio = template?.reserve ?? 0
+  const reserveValue = quote * reserveRatio
+  const deployableQuote = Math.max(0, quote - reserveValue)
+  const [lo, hi] = basis.domain
+  const leftSpan = basis.spot - lo
+  const rightSpan = hi - basis.spot
+  const downCap = Math.max(
+    0,
+    Math.min(
+      deployableQuote * (1 - lo / basis.spot) * 0.82,
+      holdValue(basis, lo) * 0.85,
+    ),
+  )
+  const upCap = Math.max(0, (base * rightSpan * 0.85) / 1.55)
+  const knots = [
+    { id: 'left', price: basis.spot - leftSpan * 0.78, side: 'down', u: 0.78 },
+    {
+      id: 'left-mid',
+      price: basis.spot - leftSpan * 0.36,
+      side: 'down',
+      u: 0.36,
+    },
+    {
+      id: 'right-mid',
+      price: basis.spot + rightSpan * 0.36,
+      side: 'up',
+      u: 0.36,
+    },
+    { id: 'right', price: basis.spot + rightSpan * 0.78, side: 'up', u: 0.78 },
+  ] as const
+
+  const checkpoints = template
+    ? knots.map(({ id, price, side, u }) => {
+        const drop =
+          side === 'down'
+            ? downCap * template.downWeight * u ** 1.65
+            : upCap * template.upWeight * u ** 1.55
+        const target = Math.max(0, holdValue(basis, price) - drop)
+        return {
+          id,
+          price: Number(Number(price).toPrecision(6)),
+          target: editable(Number(target.toPrecision(6))),
+          pinned: false,
+          tolerance: '0',
+        }
+      })
+    : []
+
+  const tradeFraction = basis.market === 'example' ? 0.05 : 0.015
   const supportsTrade =
     basis.existing?.some(({ liquidity }) => liquidity > 0) &&
     basis.feePpm !== null
+  const domainCapMove = 90 * Math.min(1 - lo / basis.spot, hi / basis.spot - 1)
   return {
-    reserve: editable(quote * (template?.reserve ?? 0)),
-    ceiling: name === 'The Commons' ? 2 : 3,
-    checkpoints: template ? checkpoints : [],
+    reserve: editable(Number(reserveValue.toPrecision(6))),
+    ceiling: name === 'The Anchor' ? 2 : 3,
+    checkpoints,
     depth:
       name === 'The Commons' && supportsTrade && base > 0 && quote > 0
         ? {
             kind: 'trade',
             direction: 'both',
-            baseInput: editable(base * tradeFraction),
-            quoteInput: editable(quote * tradeFraction),
-            maxMove: Math.min(
-              2,
-              40 *
-                Math.min(
-                  1 - basis.domain[0] / basis.spot,
-                  basis.domain[1] / basis.spot - 1,
-                ),
+            baseInput: editable(Number((base * tradeFraction).toPrecision(4))),
+            quoteInput: editable(
+              Number((quote * tradeFraction).toPrecision(4)),
+            ),
+            maxMove: Number(
+              Math.min(
+                basis.market === 'example' ? 1.5 : 2,
+                domainCapMove,
+              ).toFixed(3),
             ),
           }
         : { kind: 'none' },

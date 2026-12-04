@@ -11,13 +11,14 @@ import type {
   Blueprint,
   BlueprintUnits,
 } from '../../../packages/contracts/blueprint.ts'
-import type { Snapshot } from '../../../packages/contracts/compile.ts'
+import type { Plan, Snapshot } from '../../../packages/contracts/compile.ts'
 import { snapshotMaxAgeMs } from '../../../packages/contracts/compile.ts'
 import { objectiveLabels } from '../../../packages/contracts/committee.ts'
 import { choiceFor, readBasis } from './study-storage.ts'
 import type { ContextChoice } from './study-storage.ts'
 import { measure } from './study.ts'
 import type { Design } from './study.ts'
+import { DownloadIcon, ShareIcon } from './icons.tsx'
 
 const prefix = '#blueprint='
 export function linkedBlueprint() {
@@ -84,41 +85,107 @@ const labels: Record<keyof BlueprintUnits, string> = {
   trade: 'Trade input units',
 }
 
-function BlueprintPreview({ design }: { design: Blueprint }) {
+function BlueprintPreview({
+  design,
+  plan,
+}: {
+  design: Blueprint
+  plan?: Plan
+}) {
+  const svgRef = useRef<SVGSVGElement>(null)
   const points = design.study.checkpoints.toSorted((a, b) => a.price - b.price)
-  const prices = points.map(({ price }) => price)
-  const values = points.map(({ target }) => Number(target))
-  const low = Math.min(...prices)
-  const high = Math.max(...prices)
-  const peak = Math.max(1e-18, ...values)
-  const coords = points.map((point, index) => ({
+  const curvePrices = plan?.curve.map((c) => c.price) ?? []
+  const curveVals = plan ? plan.curve.flatMap((c) => [c.compiled, c.hold]) : []
+  const prices = [...points.map(({ price }) => price), ...curvePrices]
+  const values = [...points.map(({ target }) => Number(target)), ...curveVals]
+  const low = prices.length ? Math.min(...prices) : 0
+  const high = prices.length ? Math.max(...prices) : 1
+  const minVal = values.length ? Math.min(...values) * 0.92 : 0
+  const peak = Math.max(minVal + 1e-18, ...(values.length ? values : [1]))
+  const toX = (p: number) =>
+    high > low ? 130 + 940 * ((p - low) / (high - low)) : 600
+  const toY = (v: number) => 385 - (215 * (v - minVal)) / (peak - minVal)
+  const coords = points.map((point) => ({
     ...point,
-    x: high > low ? 155 + 860 * ((point.price - low) / (high - low)) : 585,
-    y: 417 - (270 * values[index]) / peak,
+    x: toX(point.price),
+    y: toY(Number(point.target)),
   }))
+  const compiledPoints =
+    plan && plan.curve.length > 1
+      ? plan.curve.map((c) => `${toX(c.price)},${toY(c.compiled)}`).join(' ')
+      : null
+  const holdPoints =
+    plan && plan.curve.length > 1
+      ? [
+          `${toX(plan.curve[0].price)},${toY(plan.curve[0].hold)}`,
+          `${toX(plan.curve.at(-1)!.price)},${toY(plan.curve.at(-1)!.hold)}`,
+        ].join(' ')
+      : null
+  const maxLiq = Math.max(1, ...(plan?.proposed.map((s) => s.liquidity) ?? [1]))
+
+  function downloadSvg() {
+    if (!svgRef.current) return
+    const markup =
+      '<?xml version="1.0" encoding="UTF-8"?>\n' +
+      svgRef.current.outerHTML.replace(
+        '<svg ',
+        '<svg xmlns="http://www.w3.org/2000/svg" style="background:#fbf9f3;color:#252824;font-family:monospace" ',
+      )
+    const url = URL.createObjectURL(
+      new Blob([markup], { type: 'image/svg+xml' }),
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download =
+      design.name.toLowerCase().replaceAll(' ', '-') + '-sheet.svg'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   return (
     <figure className="blueprint-preview">
       <svg
+        ref={svgRef}
         viewBox="0 0 1200 630"
         role="img"
         aria-label="Blueprint drawing of requested checkpoints"
       >
         <path
           className="blueprint-grid"
-          d="M100 155H1100 M100 245H1100 M100 335H1100 M100 425H1100 M100 515H1100 M100 155V515 M350 155V515 M600 155V515 M850 155V515 M1100 155V515"
+          d="M100 135H1100 M100 218H1100 M100 301H1100 M100 385H1100 M100 495H1100 M100 135V495 M350 135V495 M600 135V495 M850 135V495 M1100 135V495"
         />
         <path
           className="blueprint-grid"
-          d="M85 142h30m-15-15v30 M1085 530h30m-15-15v30 M100 110H1100 M850 515V581 M100 581H1100"
+          d="M78 135h22m-11-11v22 M1100 508h22m-11-11v22 M100 102H1100 M780 495V586 M100 586H1100 M100 418H1100"
         />
-        <text x="100" y="84" className="blueprint-title">
+        <text x="100" y="78" className="blueprint-title">
           {design.name}
         </text>
-        <text x="1100" y="84" textAnchor="end">
-          REQUESTED PAYOFF
+        <text x="1100" y="78" textAnchor="end">
+          {plan ? 'COMPILED PREVIEW · REQUESTED' : 'REQUESTED PAYOFF'}
         </text>
+        {holdPoints && (
+          <polyline
+            points={holdPoints}
+            stroke="#85897d"
+            strokeWidth="3"
+            strokeDasharray="4 8"
+            fill="none"
+          />
+        )}
+        {compiledPoints && (
+          <polyline
+            points={compiledPoints}
+            stroke="#557dab"
+            strokeWidth="5"
+            fill="none"
+          />
+        )}
         {coords.length > 1 && (
-          <polyline points={coords.map(({ x, y }) => `${x},${y}`).join(' ')} />
+          <polyline
+            points={coords.map(({ x, y }) => `${x},${y}`).join(' ')}
+            strokeDasharray="10 7"
+          />
         )}
         {coords.map(({ id, x, y, pinned }) =>
           pinned ? (
@@ -127,18 +194,51 @@ function BlueprintPreview({ design }: { design: Blueprint }) {
             <circle key={id} cx={x} cy={y} r="9" />
           ),
         )}
-        {!coords.length && (
-          <text x="600" y="338" textAnchor="middle">
+        {plan &&
+          plan.proposed.map((seg, idx) => {
+            const x1 = toX(seg.lower)
+            const x2 = toX(seg.upper)
+            const h = Math.max(4, (seg.liquidity / maxLiq) * 58)
+            return (
+              <rect
+                key={idx}
+                x={x1}
+                y={488 - h}
+                width={Math.max(4, x2 - x1)}
+                height={h}
+                fill="#557dab"
+                fillOpacity="0.35"
+                stroke="#355e8e"
+                strokeWidth="2"
+              />
+            )
+          })}
+        {!coords.length && !compiledPoints && (
+          <text x="600" y="280" textAnchor="middle">
             No checkpoints
           </text>
         )}
-        <text x="100" y="562">
-          {design.study.ceiling} MAX POSITIONS
+        <text x="100" y="554">
+          {design.study.ceiling} MAX POSITIONS · RESERVE {design.study.reserve}
         </text>
-        <text x="1100" y="562" textAnchor="end">
+        <text x="1100" y="554" textAnchor="end">
           CONTOUR / V{design.version}
         </text>
       </svg>
+      {plan && (
+        <figcaption className="blueprint-caption">
+          <span>
+            Architectural sheet includes compiled principal &amp; range bars
+          </span>
+          <button
+            type="button"
+            className="quiet-action icon-action"
+            onClick={downloadSvg}
+          >
+            <DownloadIcon size={14} /> Download SVG
+          </button>
+        </figcaption>
+      )}
     </figure>
   )
 }
@@ -146,10 +246,12 @@ function BlueprintPreview({ design }: { design: Blueprint }) {
 function ShareBlueprint({
   design,
   basis,
+  plan,
   selection,
 }: {
   design: Design
   basis: Snapshot
+  plan?: Plan
   selection?: string
 }) {
   const [units, setUnits] = useState(design.units ?? relativeUnits)
@@ -200,7 +302,7 @@ function ShareBlueprint({
 
   return (
     <>
-      {exported && <BlueprintPreview design={exported} />}
+      {exported && <BlueprintPreview design={exported} plan={plan} />}
       <div className="blueprint-units">
         {(['checkpoints', 'reserve', 'trade'] as const).map((field) => (
           <label key={field} className="field">
@@ -239,19 +341,21 @@ function ShareBlueprint({
       {exported && <IntentSummary design={exported} />}
       <div className="inline-controls">
         <button
-          className="quiet-action primary-action"
+          className="quiet-action primary-action icon-action"
           type="button"
           disabled={!link}
           onClick={() => void copy()}
         >
+          <ShareIcon size={14} />
           Copy link
         </button>
         <button
-          className="quiet-action"
+          className="quiet-action icon-action"
           type="button"
           disabled={!exported}
           onClick={download}
         >
+          <DownloadIcon size={14} />
           Export .contour
         </button>
       </div>
@@ -562,6 +666,7 @@ export function BlueprintSheet({
   view,
   basis,
   design,
+  plan,
   selection,
   onClose,
   onOpen,
@@ -569,6 +674,7 @@ export function BlueprintSheet({
   view: BlueprintView
   basis: Snapshot
   design: Design
+  plan?: Plan
   selection?: string
   onClose: () => void
   onOpen: (design: Blueprint, next: Snapshot) => void
@@ -596,7 +702,12 @@ export function BlueprintSheet({
         </form>
       </div>
       {view.kind === 'share' ? (
-        <ShareBlueprint design={design} basis={basis} selection={selection} />
+        <ShareBlueprint
+          design={design}
+          basis={basis}
+          plan={plan}
+          selection={selection}
+        />
       ) : (
         <ImportBlueprint initial={view} basis={basis} onOpen={onOpen} />
       )}

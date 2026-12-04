@@ -13,8 +13,10 @@ import type {
   AgentInfo,
   RemovalReview,
 } from '../../../packages/contracts/agent.ts'
+import { tokenAmount } from '../../../packages/contracts/compile.ts'
 import type { Plan, Snapshot } from '../../../packages/contracts/compile.ts'
 import { PrincipalComparison } from './wallet.tsx'
+import { CheckIcon, ExternalLinkIcon } from './icons.tsx'
 
 const availability = z.object({ enabled: z.boolean() })
 const list = z.array(agentActivity)
@@ -350,21 +352,88 @@ export function AgentSheet({
                   <legend>Run limits</legend>
                   {(
                     [
-                      ['whbar', 'Maximum WHBAR commitment', 8],
-                      ['sauce', 'Maximum SAUCE commitment', 6],
+                      [
+                        'whbar',
+                        'Maximum WHBAR commitment',
+                        8,
+                        (() => {
+                          const maxWhbar = basis.baseIsToken0
+                            ? tokenAmount(basis.base)
+                            : tokenAmount(basis.quote)
+                          const raw = plan?.positions.reduce(
+                            (sum, p) =>
+                              sum +
+                              BigInt(
+                                basis.baseIsToken0 ? p.baseRaw : p.quoteRaw,
+                              ),
+                            0n,
+                          )
+                          const suggested =
+                            raw && raw > 0n
+                              ? Math.min(
+                                  maxWhbar,
+                                  Number(formatUnits(raw, 8)) * 1.15,
+                                )
+                              : maxWhbar * 0.5
+                          return (
+                            suggested.toFixed(6).replace(/\.?0+$/, '') || '0'
+                          )
+                        })(),
+                      ],
+                      [
+                        'sauce',
+                        'Maximum SAUCE commitment',
+                        6,
+                        (() => {
+                          const maxSauce = basis.baseIsToken0
+                            ? tokenAmount(basis.quote)
+                            : tokenAmount(basis.base)
+                          const raw = plan?.positions.reduce(
+                            (sum, p) =>
+                              sum +
+                              BigInt(
+                                basis.baseIsToken0 ? p.quoteRaw : p.baseRaw,
+                              ),
+                            0n,
+                          )
+                          const suggested =
+                            raw && raw > 0n
+                              ? Math.min(
+                                  maxSauce,
+                                  Number(formatUnits(raw, 6)) * 1.15,
+                                )
+                              : 0
+                          return (
+                            suggested.toFixed(6).replace(/\.?0+$/, '') || '0'
+                          )
+                        })(),
+                      ],
                       [
                         'quote',
                         'Minimum quote reserve (' + basis.quote.symbol + ')',
                         basis.quote.decimals,
+                        reserve,
                       ],
-                      ['gas', 'Minimum HBAR gas buffer', 8],
-                      ['fees', 'Maximum fees (HBAR)', 8],
+                      ['gas', 'Minimum HBAR gas buffer', 8, '1'],
+                      ['fees', 'Maximum fees (HBAR)', 8, '5'],
                     ] as const
-                  ).map(([name, label, precision]) => (
-                    <label className="field" key={name}>
+                  ).map(([name, label, precision, defaultValue]) => (
+                    <label
+                      className="field"
+                      key={
+                        name +
+                        ':' +
+                        basis.id +
+                        ':' +
+                        (plan?.planId ?? '') +
+                        ':' +
+                        reserve
+                      }
+                    >
                       <span>{label}</span>
                       <input
                         name={name}
+                        defaultValue={defaultValue}
                         inputMode="decimal"
                         required
                         maxLength={22}
@@ -376,20 +445,37 @@ export function AgentSheet({
                   ))}
                   {(
                     [
-                      ['positions', 'Maximum positions', 1, 3],
+                      [
+                        'positions',
+                        'Maximum positions',
+                        1,
+                        3,
+                        Math.max(1, Math.min(3, plan?.positions.length ?? 2)),
+                      ],
                       [
                         'transactions',
                         'Maximum transactions, including HCS',
                         2,
                         8,
+                        6,
                       ],
-                      ['minutes', 'Authorization expires in (minutes)', 1, 15],
+                      [
+                        'minutes',
+                        'Authorization expires in (minutes)',
+                        1,
+                        15,
+                        10,
+                      ],
                     ] as const
-                  ).map(([name, label, min, max]) => (
-                    <label className="field" key={name}>
+                  ).map(([name, label, min, max, defaultValue]) => (
+                    <label
+                      className="field"
+                      key={name + ':' + (plan?.planId ?? '')}
+                    >
                       <span>{label}</span>
                       <input
                         name={name}
+                        defaultValue={defaultValue}
                         type="number"
                         inputMode="numeric"
                         required
@@ -598,9 +684,47 @@ function AgentReceipt({ entry }: { entry: AgentActivity }) {
               : '')}
       </p>
       {planned && (
-        <p>
-          {planned.positions.length} planned · {positions.length} confirmed
-        </p>
+        <div className="hedera-receipt-strip">
+          <div className="receipt-strip-steps">
+            <span>
+              <CheckIcon size={13} /> Hedera Testnet
+            </span>
+            <span>
+              <CheckIcon size={13} /> {planned.positions.length} planned
+            </span>
+            <span>
+              <CheckIcon size={13} /> {positions.length} confirmed on SaucerSwap
+              V2
+            </span>
+            <span>
+              {audited.length > 0 ? (
+                <>
+                  <CheckIcon size={13} /> {audited.length} HCS records
+                </>
+              ) : (
+                'HCS pending'
+              )}
+            </span>
+          </div>
+          {audited.length > 0 && (
+            <div className="receipt-strip-links">
+              {audited.map(
+                (step) =>
+                  step.audit && (
+                    <a
+                      key={step.id}
+                      href={links + 'transaction/' + step.id}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {step.kind === 'decision' ? 'Decision' : 'Outcome'} #
+                      {step.audit.sequence} <ExternalLinkIcon size={12} />
+                    </a>
+                  ),
+              )}
+            </div>
+          )}
+        </div>
       )}
       {authorization && (
         <details>

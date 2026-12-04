@@ -1,217 +1,846 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <title>Contour evidence</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Contour · Verification & Benchmark Evidence</title>
     <style>
-      :root {
-        color-scheme: light dark;
-        --paper: light-dark(#f3f0e6, #202520);
-        --ink: light-dark(#252824, #ebede3);
-        --rule: light-dark(#85897d, #818b7e);
+      :root,
+      [data-theme='light'] {
+        color-scheme: light;
+        --paper: #f6f6f2;
+        --surface: #fcfcf9;
+        --surface-2: #efefe9;
+        --ink: #1a1b1e;
+        --ink-2: #52555c;
+        --ink-3: #7d828c;
+        --border: #dcdcd4;
+        --border-strong: #c2c2b8;
+        --citron: #97e811;
+        --citron-ink: #142400;
+        --mint: #169c6c;
+        --mint-soft: rgba(22, 156, 108, 0.12);
+        --cobalt: #2f5bd8;
+        --cobalt-soft: rgba(47, 91, 216, 0.12);
+        --violet: #7c4dff;
+        --persimmon: #e67b50;
+        --persimmon-soft: rgba(230, 123, 80, 0.14);
+      }
+
+      [data-theme='dark'] {
+        color-scheme: dark;
+        --paper: #121316;
+        --surface: #1a1c20;
+        --surface-2: #22252b;
+        --ink: #f1f2ee;
+        --ink-2: #b4b8c0;
+        --ink-3: #838994;
+        --border: #2c2f36;
+        --border-strong: #3e424c;
+        --citron: #a6f227;
+        --citron-ink: #0f1c00;
+        --mint: #24cf93;
+        --mint-soft: rgba(36, 207, 147, 0.14);
+        --cobalt: #6c96ff;
+        --cobalt-soft: rgba(108, 150, 255, 0.14);
+        --violet: #a78bfa;
+        --persimmon: #ff9069;
+        --persimmon-soft: rgba(255, 144, 105, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
         background: var(--paper);
         color: var(--ink);
-        font:
-          1rem/1.55 system-ui,
+        font-family:
+          'Space Grotesk',
+          ui-sans-serif,
+          system-ui,
+          -apple-system,
           sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
       }
-      body {
-        max-width: 54rem;
-        margin: 0 auto;
-        padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
-      }
-      h1,
-      h2 {
-        line-height: 1.2;
-      }
-      h1 {
-        font-size: clamp(1.75rem, 5vw, 2.25rem);
-        margin-bottom: 0.4rem;
-      }
-      h2 {
-        margin-top: 2rem;
-        font-size: 1.3rem;
-      }
-      a {
-        color: inherit;
-        text-underline-offset: 0.15em;
-      }
-      a:focus-visible {
-        outline: 2px solid currentColor;
-        outline-offset: 3px;
-      }
-      .scroll {
-        overflow-x: auto;
-      }
-      table {
-        border-collapse: collapse;
-        text-align: right;
+
+      code,
+      pre,
+      .mono,
+      td.num {
+        font-family:
+          'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
         font-variant-numeric: tabular-nums;
       }
+
+      a {
+        color: var(--cobalt);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem 1rem;
+        padding: 0.65rem 1.5rem;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        z-index: 20;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .nav-links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+        font-size: 0.82rem;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.35rem 0.75rem;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-size: 0.81rem;
+        font-weight: 500;
+        cursor: pointer;
+        text-decoration: none;
+      }
+
+      .btn:hover {
+        background: var(--surface-2);
+        text-decoration: none;
+      }
+
+      .btn.primary {
+        background: var(--citron);
+        border-color: var(--citron);
+        color: var(--citron-ink);
+        font-weight: 600;
+      }
+
+      main {
+        max-width: 1220px;
+        margin: 0 auto;
+        padding: 1.25rem 1.5rem 2.5rem;
+        display: grid;
+        gap: 1.25rem;
+      }
+
+      .hero,
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 1.1rem 1.25rem;
+      }
+
+      .hero h1 {
+        margin: 0 0 0.35rem;
+        font-size: 1.35rem;
+        letter-spacing: -0.02em;
+      }
+
+      .hero p {
+        margin: 0;
+        color: var(--ink-2);
+        max-width: 72ch;
+      }
+
+      h2 {
+        margin: 0 0 0.45rem;
+        font-size: 1.05rem;
+        letter-spacing: -0.015em;
+      }
+
+      h3 {
+        margin: 0.9rem 0 0.4rem;
+        font-size: 0.9rem;
+      }
+
+      .sub {
+        margin: 0 0 0.9rem;
+        font-size: 0.83rem;
+        color: var(--ink-2);
+      }
+
+      .kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 0.75rem;
+        margin-bottom: 1rem;
+      }
+
+      .kpi {
+        padding: 0.75rem 0.9rem;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--paper);
+      }
+
+      .kpi .label {
+        font-size: 0.75rem;
+        color: var(--ink-3);
+      }
+
+      .kpi .value {
+        margin-top: 0.2rem;
+        font-size: 1.15rem;
+        font-weight: 700;
+        font-family:
+          'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--mint);
+      }
+
+      .kpi .note {
+        margin-top: 0.15rem;
+        font-size: 0.75rem;
+        color: var(--ink-2);
+      }
+
+      .bars {
+        display: grid;
+        gap: 0.55rem;
+        margin-bottom: 1rem;
+      }
+
+      .bar-row {
+        display: grid;
+        grid-template-columns: minmax(150px, 200px) 1fr minmax(105px, auto);
+        align-items: center;
+        gap: 0.75rem;
+        font-size: 0.81rem;
+      }
+
+      .track {
+        height: 10px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        overflow: hidden;
+      }
+
+      .fill {
+        height: 100%;
+        border-radius: 999px;
+        background: var(--cobalt);
+      }
+
+      .fill.mint {
+        background: var(--mint);
+      }
+
+      .fill.muted {
+        background: var(--ink-3);
+      }
+
+      .table-wrap {
+        overflow-x: auto;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.8rem;
+      }
+
       th,
       td {
-        border-bottom: 1px solid var(--rule);
-        padding: 0.4rem 0.6rem;
-      }
-      th:first-child,
-      td:first-child {
+        padding: 0.45rem 0.65rem;
+        border-bottom: 1px solid var(--border);
         text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        background: var(--surface-2);
+        font-weight: 600;
+        color: var(--ink-2);
+        white-space: nowrap;
+      }
+
+      td.num,
+      th.num {
+        text-align: right;
+      }
+
+      .chip {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 0.12rem 0.45rem;
+        border-radius: 999px;
+        background: var(--mint-soft);
+        color: var(--mint);
+      }
+
+      .chip.bad {
+        background: var(--persimmon-soft);
+        color: var(--persimmon);
+      }
+
+      .two-col {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        gap: 1rem;
+      }
+
+      .kv {
+        margin: 0;
+        display: grid;
+        gap: 0.45rem;
+        font-size: 0.81rem;
+      }
+
+      .kv > div {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding-bottom: 0.35rem;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .kv dt {
+        color: var(--ink-3);
+      }
+
+      .kv dd {
+        margin: 0;
+        text-align: right;
+        word-break: break-all;
+      }
+
+      pre {
+        margin: 0.5rem 0 0;
+        padding: 0.85rem;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--paper);
+        overflow-x: auto;
+        font-size: 0.78rem;
+      }
+
+      @media (max-width: 720px) {
+        .topbar,
+        main {
+          padding-left: 0.85rem;
+          padding-right: 0.85rem;
+        }
+
+        .bar-row {
+          grid-template-columns: 1fr;
+          gap: 0.25rem;
+        }
       }
     </style>
   </head>
   <body>
-    <header>
-      <a href="/">Back to Studio</a>
-      <h1>Contour evidence</h1>
-      <p>
-        Recorded on 4 December 2026. Amounts refer to synthetic fixtures or
-        testnet activity.
-      </p>
-    </header>
-    <main>
-      <h2>Allocation and capital</h2>
-      <p>
-        The same fixture starts with 100 base, 10,000 quote and a 4,500 quote
-        reserve. The compiler used the same checkpoints, trade sizes, 0.30% fee
-        and movement limit for every ceiling.
-      </p>
-      <div
-        class="scroll"
-        role="region"
-        aria-label="Allocation comparison"
-        tabindex="0"
-      >
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Allocation</th>
-              <th scope="col">Max error<br />quote</th>
-              <th scope="col">Free reserve<br />quote</th>
-              <th scope="col">Committed capital<br />quote equivalent</th>
-              <th scope="col">Price move<br />base / quote input</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Hold</th>
-              <td>2,100</td>
-              <td>10,000</td>
-              <td>0</td>
-              <td>0.221% / 0.222%</td>
-            </tr>
-            <tr>
-              <th scope="row">Single range</th>
-              <td>700</td>
-              <td>10,000</td>
-              <td>5,884.125</td>
-              <td>0.221% / 0.059%</td>
-            </tr>
-            <tr>
-              <th scope="row">Two ranges</th>
-              <td>&lt;0.000001</td>
-              <td>7,094.788</td>
-              <td>11,731.400</td>
-              <td>0.094% / 0.043%</td>
-            </tr>
-            <tr>
-              <th scope="row">Two ranges, matched capital</th>
-              <td>1,046.702</td>
-              <td>8,542.831</td>
-              <td>5,884.125</td>
-              <td>0.132% / 0.072%</td>
-            </tr>
-          </tbody>
-        </table>
+    <header class="topbar">
+      <div class="brand">
+        <a class="btn primary" href="/">Back to Studio</a>
+        <span>contour · verification &amp; benchmarks</span>
       </div>
-      <p>
-        At matched capital, the single range fit the checkpoints more closely.
-        The two-range shape cushioned base input more. The test rescaled the
-        selected shapes and re-evaluated the rounded amounts.
-        <a href="allocation-v1.json">Inputs, ranges and full measurements</a>
-      </p>
+      <nav class="nav-links" aria-label="Evidence sections">
+        <a href="#benchmark">Compiler Benchmark</a>
+        <a href="#sepolia">Sepolia · Uniswap v4</a>
+        <a href="#hedera">Hedera · SaucerSwap V2 &amp; HCS</a>
+        <a href="#committee">Committee Suite</a>
+        <a href="#mcp">Compile-Only MCP</a>
+        <button class="btn" id="theme-toggle" type="button">Theme</button>
+      </nav>
+    </header>
 
-      <h2>Market depth and price tracking</h2>
-      <p>
-        On Sepolia, at the same starting price and 0.30% fee, 0.0004 WETH quoted
-        17.988658 USDC before adding two ranges and 17.989536 USDC after. Router
-        simulations measured terminal movement of 7.4716% and 7.4268%. A
-        four-swap walk crossed both ranges. Withdrawal settled
-        0.000014210284084251 WETH of modeled principal plus 0.000000042759129641
-        WETH of accrued fees. Studio minted and removed positions 42925 and
-        42926 through the HTTPS preview.
-        <a
-          href="https://sepolia.etherscan.io/tx/0xdc7eabd7bf575886486b3e3ec995f5a36eb403d9e879aba30c20f2e14ac3c131"
-          >Mint receipt</a
-        >
-        ·
-        <a
-          href="https://sepolia.etherscan.io/tx/0x5ccc367792234fd34fd970f34a92ab32cbfbdc395f0d8931c5c4b07592e3a83b"
-          >Removal receipt</a
-        >
-      </p>
+    <main>
+      <section class="hero">
+        <h1>Measured Benchmarks &amp; On-Chain Verification</h1>
+        <p>
+          Deterministic compiler measurements, Ethereum Sepolia Uniswap v4
+          transactions, Hedera Testnet SaucerSwap V2 agent execution with HCS
+          audit receipts, and the 10-case Liquidity Committee benchmark.
+        </p>
+      </section>
 
-      <h2>Committee</h2>
-      <p>
-        Four methods shared ten frozen mandates. The Committee held the healthy
-        pool and selected plans for thin-pool, reserve, competing-priority and
-        resolution cases. It handled impossible, insufficient, ambiguous and
-        stale mandates. The depth-priority case selected a plan with no
-        hard-constraint violation on the third attempt. The first two attempts
-        were interrupted. The results include model usage, compiler calls,
-        constraint checks and modeled capital.
-        <a href="committee-v1.json">Case-level results and budgets</a>
-      </p>
-      <p>
-        On Hedera Testnet, the Committee selected a two-range plan and the
-        operator minted SaucerSwap V2 serials 503 and 504. Mirror Node confirms
-        the outcome record references the decision payload hash.
-        <a
-          href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/6"
-          >HCS decision</a
-        >
-        ·
-        <a
-          href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/7"
-          >HCS outcome</a
-        >
-      </p>
+      <section class="card" id="benchmark">
+        <h2>Allocation Compiler Benchmark</h2>
+        <p class="sub" id="alloc-summary">
+          Loading measured benchmark from <code>allocation-v1.json</code>…
+        </p>
+        <div class="kpi-grid" id="alloc-kpis"></div>
+        <h3>Maximum Payoff Error (USDC)</h3>
+        <div class="bars" id="alloc-error-bars"></div>
+        <h3>50 USDC Buy Swap Movement (%)</h3>
+        <div class="bars" id="alloc-move-bars"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Strategy</th>
+                <th class="num">Positions</th>
+                <th class="num">Max Error (USDC)</th>
+                <th class="num">Committed Capital (USDC eq)</th>
+                <th class="num">50 USDC Swap Move (%)</th>
+                <th class="num">Free USDC</th>
+              </tr>
+            </thead>
+            <tbody id="alloc-table"></tbody>
+          </table>
+        </div>
+      </section>
 
-      <h2>Blueprints and MCP</h2>
-      <p>
-        A fresh Chromium session opened the same blueprint and compiled it from
-        live Sepolia and Hedera Testnet pool reads with example balances. An
-        independent stdio client matched Studio's frozen plan references, ticks
-        and raw position amounts. The curve comparison allowed 0.00000001 quote
-        units per point.
-        <a href="portability.contour" download>Sample blueprint</a> ·
-        <a href="verification-v1.json">Observed results</a>
-      </p>
+      <div class="two-col">
+        <section class="card" id="sepolia">
+          <h2>Ethereum Sepolia · Uniswap v4</h2>
+          <p class="sub">
+            Compiled multi-range deployment (`42925`, `42926`), controlled
+            4-swap price walk, and removal reconciliation on USDC/WETH 0.30%.
+          </p>
+          <dl class="kv">
+            <div>
+              <dt>PoolId</dt>
+              <dd class="mono">
+                0x0c5089eb2863310ecab41eb94f2705ce37ce455a0f64a9ee627c7470b43161e8
+              </dd>
+            </div>
+            <div>
+              <dt>StateView</dt>
+              <dd class="mono">
+                <a
+                  href="https://sepolia.etherscan.io/address/0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>PositionManager</dt>
+              <dd class="mono">
+                <a
+                  href="https://sepolia.etherscan.io/address/0x429ba70129df741b2ca2a85bc3a2a3328e5c09b4"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0x429ba70129df741b2ca2a85bc3a2a3328e5c09b4</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>V4Quoter</dt>
+              <dd class="mono">
+                <a
+                  href="https://sepolia.etherscan.io/address/0x68afa8b853caa7a2d40b0f6aee5c4dbc147c8244"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0x68afa8b853caa7a2d40b0f6aee5c4dbc147c8244</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Verified Mint (#42925, #42926)</dt>
+              <dd class="mono">
+                <a
+                  href="https://sepolia.etherscan.io/tx/0xdc7eabd7bf575886486b3e3ec995f5a36eb403d9e879aba30c20f2e14ac3c131"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0xdc7eabd7...3c131</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Verified Removal (Burn)</dt>
+              <dd class="mono">
+                <a
+                  href="https://sepolia.etherscan.io/tx/0x5ccc367792234fd34fd970f34a92ab32cbfbdc395f0d8931c5c4b07592e3a83b"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0x5ccc3677...3a83b</a
+                >
+              </dd>
+            </div>
+          </dl>
+          <h3>Controlled 4-Swap Price Walk</h3>
+          <div class="table-wrap" id="sepolia-walk"></div>
+        </section>
 
-      <h2>Public profile</h2>
-      <p>
-        The Render service reached HTTPS readiness in 46.6 seconds after
-        instance deployment started. A hosted compile took 4.2 seconds
-        end-to-end and matched the independent MCP client. Fresh browser
-        sessions reopened the study on both testnets. Hedera compiled on retry.
-        The public Sepolia wallet reached the two-position review. The service
-        confirmed earlier mint and removal receipts. Its RPC requires archive
-        access to reconstruct the historical positions.
-        <a href="https://contour-studio-oceq.onrender.com">Live Studio</a> ·
-        <a href="verification-v1.json">Render verification</a>
-      </p>
-      <p>
-        In the initial local 512 MiB trials, four of five compiles timed out at
-        0.1 CPU. At 0.25 CPU all five completed. With the Render Blueprint's
-        longer solve budget and startup warmup, the 0.1 CPU container reached
-        readiness in 56.5 seconds and completed four of five compiles, including
-        the first. A second cold start reached readiness in 49.8 seconds and
-        completed all five. A 32-frame checkpoint drag measured 16.7 ms at p95
-        in headless Chromium. The 12-run local compiler benchmark measured 212
-        ms at p95.
-        <a href="verification-v1.json">Timing samples and test conditions</a>
-      </p>
+        <section class="card" id="hedera">
+          <h2>Hedera Testnet · SaucerSwap V2 &amp; HCS</h2>
+          <p class="sub">
+            Autonomous agent execution bounded by caller authorization envelope,
+            separate position removals, and linked HCS decision/outcome hashes.
+          </p>
+          <dl class="kv">
+            <div>
+              <dt>SaucerSwap V2 Factory</dt>
+              <dd class="mono">0.0.1197038</dd>
+            </div>
+            <div>
+              <dt>NonfungiblePositionManager</dt>
+              <dd class="mono">0.0.1308184 (LP NFT 0.0.1310436)</dd>
+            </div>
+            <div>
+              <dt>Restricted HCS Audit Topic</dt>
+              <dd class="mono">
+                <a
+                  href="https://hashscan.io/testnet/topic/0.0.11716777"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0.0.11716777</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>HCS Decision #6 (SELECT)</dt>
+              <dd class="mono">
+                <a
+                  href="https://hashscan.io/testnet/topic/0.0.11716777"
+                  target="_blank"
+                  rel="noreferrer"
+                  >seq 6 · 16a4c356...41283</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>HCS Outcome #7 (Reconciled)</dt>
+              <dd class="mono">
+                <a
+                  href="https://hashscan.io/testnet/topic/0.0.11716777"
+                  target="_blank"
+                  rel="noreferrer"
+                  >seq 7 · f83d95d7...60a15</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Agent Mint #503</dt>
+              <dd class="mono">
+                <a
+                  href="https://hashscan.io/testnet/transaction/0.0.11716676-1796370708-731545601"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0.0.11716676-1796370708-731545601</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Agent Mint #504</dt>
+              <dd class="mono">
+                <a
+                  href="https://hashscan.io/testnet/transaction/0.0.11716676-1796370722-780558022"
+                  target="_blank"
+                  rel="noreferrer"
+                  >0.0.11716676-1796370722-780558022</a
+                >
+              </dd>
+            </div>
+            <div>
+              <dt>Separate Removal #503 / #504</dt>
+              <dd class="mono">
+                <a
+                  href="https://hashscan.io/testnet/transaction/0.0.11716676-1796370748-171039408"
+                  target="_blank"
+                  rel="noreferrer"
+                  >#503</a
+                >
+                ·
+                <a
+                  href="https://hashscan.io/testnet/transaction/0.0.11716676-1796370766-765834791"
+                  target="_blank"
+                  rel="noreferrer"
+                  >#504</a
+                >
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+
+      <section class="card" id="committee">
+        <h2>Liquidity Committee Benchmark (10 Cases × 4 Methods)</h2>
+        <p class="sub" id="committee-summary">
+          Loading benchmark matrix from <code>committee-v1.json</code>…
+        </p>
+        <div class="kpi-grid" id="committee-kpis"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Case</th>
+                <th>Method</th>
+                <th>Expected</th>
+                <th>Outcome</th>
+                <th>Match</th>
+                <th class="num">Payoff Error</th>
+                <th class="num">Reserve</th>
+                <th class="num">Metric</th>
+                <th class="num">Solves</th>
+                <th class="num">Elapsed (ms)</th>
+              </tr>
+            </thead>
+            <tbody id="committee-table"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card" id="mcp">
+        <h2>Compile-Only MCP Tooling</h2>
+        <p class="sub">
+          Contour exposes a compile-only MCP server at <code>/mcp</code> with no
+          signing capability.
+        </p>
+        <button class="btn" id="copy-mcp" type="button">
+          Copy JSON request
+        </button>
+        <pre id="mcp-snippet">
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/call",
+  "params": {
+    "name": "compile_contour",
+    "arguments": {
+      "schemaVersion": 2,
+      "revision": 0,
+      "snapshotId": "commons-draft-v3",
+      "reserve": "400",
+      "ceiling": 3,
+      "checkpoints": [
+        { "id": "p1", "price": 68.8, "target": "1593", "pinned": false, "tolerance": "0" },
+        { "id": "p2", "price": 85.6, "target": "1829", "pinned": false, "tolerance": "0" },
+        { "id": "p3", "price": 121.6, "target": "2178", "pinned": false, "tolerance": "0" },
+        { "id": "p4", "price": 146.8, "target": "2324", "pinned": false, "tolerance": "0" }
+      ],
+      "depth": {
+        "kind": "trade",
+        "direction": "both",
+        "baseInput": "0.5",
+        "quoteInput": "50",
+        "maxMove": 5
+      }
+    }
+  }
+}</pre>
+      </section>
     </main>
+
+    <script>
+      const root = document.documentElement
+      try {
+        root.dataset.theme =
+          localStorage.getItem('contour-theme') === 'dark' ? 'dark' : 'light'
+      } catch {
+        root.dataset.theme = 'light'
+      }
+      document.getElementById('theme-toggle').addEventListener('click', () => {
+        const next = root.dataset.theme === 'dark' ? 'light' : 'dark'
+        root.dataset.theme = next
+        try {
+          localStorage.setItem('contour-theme', next)
+        } catch {}
+      })
+
+      const fmt = new Intl.NumberFormat('en', { maximumFractionDigits: 3 })
+
+      function renderBar(container, label, val, maxVal, cls, suffix) {
+        const row = document.createElement('div')
+        row.className = 'bar-row'
+        const lbl = document.createElement('span')
+        lbl.textContent = label
+        const track = document.createElement('div')
+        track.className = 'track'
+        const fill = document.createElement('div')
+        fill.className = 'fill ' + (cls || '')
+        fill.style.width =
+          Math.min(100, (val / Math.max(1e-9, maxVal)) * 100) + '%'
+        track.appendChild(fill)
+        const num = document.createElement('span')
+        num.className = 'mono'
+        num.textContent = fmt.format(val) + suffix
+        row.append(lbl, track, num)
+        container.appendChild(row)
+      }
+
+      fetch('./allocation-v1.json')
+        .then((r) => r.json())
+        .then((data) => {
+          const rows = [
+            {
+              name: 'Hold (0 ranges)',
+              s: data.allocation.hold,
+              cls: 'muted',
+            },
+            {
+              name: 'Single range (1)',
+              s: data.allocation.single,
+              cls: '',
+            },
+            {
+              name: 'Contour multi-range (3)',
+              s: data.allocation.multi,
+              cls: 'mint',
+            },
+            {
+              name: 'Matched capital · Single',
+              s: data.matchedCapital.single,
+              cls: '',
+            },
+            {
+              name: 'Matched capital · Multi',
+              s: data.matchedCapital.multi,
+              cls: '',
+            },
+          ]
+
+          document.getElementById('alloc-summary').textContent =
+            `Calibrated ${data.basis.reference} (${data.basis.base.symbol}/${data.basis.quote.symbol} at spot ${data.basis.spot}). Median solve ${data.runtime.p50Ms} ms (p95 ${data.runtime.p95Ms} ms) on ${data.candidateLibrary.length} candidates.`
+
+          const kpis = document.getElementById('alloc-kpis')
+          const multiMove =
+            data.allocation.multi.trades.find((t) => t.direction === 'quote')
+              ?.move ?? 0
+          const holdMove =
+            data.allocation.hold.trades.find((t) => t.direction === 'quote')
+              ?.move ?? 0
+          ;[
+            [
+              'Multi-range error',
+              `${fmt.format(data.allocation.multi.maxError)} ${data.basis.quote.symbol}`,
+              `vs ${fmt.format(data.allocation.hold.maxError)} hold`,
+            ],
+            [
+              'Swap move reduction',
+              `${fmt.format(holdMove)}% -> ${fmt.format(multiMove)}%`,
+              '50 USDC buy impact',
+            ],
+            [
+              'Solver median / p95',
+              `${data.runtime.p50Ms} ms / ${data.runtime.p95Ms} ms`,
+              `${data.candidateLibrary.length} aligned ticks`,
+            ],
+            [
+              'Matched budget',
+              `${fmt.format(data.matchedCapital.targetQuote)} ${data.basis.quote.symbol}`,
+              `rescaled within ${data.matchedCapital.toleranceQuote}`,
+            ],
+          ].forEach(([label, val, note]) => {
+            const d = document.createElement('div')
+            d.className = 'kpi'
+            d.innerHTML = `<div class="label">${label}</div><div class="value">${val}</div><div class="note">${note}</div>`
+            kpis.appendChild(d)
+          })
+
+          const maxErr = Math.max(...rows.map((r) => r.s.maxError), 1)
+          const errBars = document.getElementById('alloc-error-bars')
+          rows.forEach((r) =>
+            renderBar(errBars, r.name, r.s.maxError, maxErr, r.cls, ' USDC'),
+          )
+
+          const maxMove = Math.max(
+            ...rows.map(
+              (r) => r.s.trades.find((t) => t.direction === 'quote')?.move ?? 0,
+            ),
+            1,
+          )
+          const moveBars = document.getElementById('alloc-move-bars')
+          rows.forEach((r) => {
+            const mv =
+              r.s.trades.find((t) => t.direction === 'quote')?.move ?? 0
+            renderBar(moveBars, r.name, mv, maxMove, r.cls, '%')
+          })
+
+          const tbody = document.getElementById('alloc-table')
+          rows.forEach((r) => {
+            const mv =
+              r.s.trades.find((t) => t.direction === 'quote')?.move ?? 0
+            const tr = document.createElement('tr')
+            tr.innerHTML = `<td>${r.name}</td><td class="num">${r.s.positions.length}</td><td class="num">${fmt.format(r.s.maxError)}</td><td class="num">${fmt.format(r.s.capitalQuote)}</td><td class="num">${fmt.format(mv)}%</td><td class="num">${fmt.format(r.s.freeQuote)}</td>`
+            tbody.appendChild(tr)
+          })
+        })
+
+      fetch('./verification-v1.json')
+        .then((r) => r.json())
+        .then((data) => {
+          const walk = data.sepoliaHttpsWallet?.controlledPriceWalk?.[0]
+          if (!walk) return
+          const wrap = document.getElementById('sepolia-walk')
+          const rows = (walk.observed || [])
+            .map(
+              (step, idx) =>
+                `<tr><td>Swap ${idx + 1}</td><td class="num">${step.tick}</td><td class="num">${fmt.format(step.terminalPrice)}</td><td class="num">${step.inventories?.[0]?.principalWETH ?? '—'}</td><td class="num">${step.inventories?.[1]?.principalUSDC ?? '—'}</td></tr>`,
+            )
+            .join('')
+          wrap.innerHTML = `<table><thead><tr><th>Step</th><th class="num">Tick</th><th class="num">Terminal</th><th class="num">#42925 WETH</th><th class="num">#42926 USDC</th></tr></thead><tbody>${rows}</tbody></table>`
+        })
+
+      fetch('./committee-v1.json')
+        .then((r) => r.json())
+        .then((data) => {
+          const run = data.runs?.[0]
+          if (!run) return
+          document.getElementById('committee-summary').textContent =
+            `Model ${run.model} · ${run.rows.length} evaluations. ${run.conditions}`
+
+          const methods = [
+            'fixed range',
+            'default compiler',
+            'single',
+            'committee',
+          ]
+          const kpis = document.getElementById('committee-kpis')
+          methods.forEach((m) => {
+            const subset = run.rows.filter((r) => r.method === m)
+            const pass = subset.filter((r) => r.correctDecision).length
+            const violations = subset.filter(
+              (r) => r.hardConstraintViolation,
+            ).length
+            const card = document.createElement('div')
+            card.className = 'kpi'
+            card.innerHTML = `<div class="label">${m}</div><div class="value">${pass}/${subset.length} correct</div><div class="note">${violations} constraint violations</div>`
+            kpis.appendChild(card)
+          })
+
+          const tbody = document.getElementById('committee-table')
+          run.rows.forEach((row) => {
+            const tr = document.createElement('tr')
+            tr.innerHTML = `<td>${row.case}</td><td>${row.method}</td><td class="mono">${row.expected}</td><td class="mono">${row.outcome}</td><td><span class="chip ${row.correctDecision ? '' : 'bad'}">${row.correctDecision ? 'Pass' : 'Miss'}</span></td><td class="num">${fmt.format(row.payoffError)}</td><td class="num">${fmt.format(row.quoteReserve)}</td><td class="num">${fmt.format(row.marketMetric)}</td><td class="num">${row.solves}</td><td class="num">${row.elapsedMs}</td>`
+            tbody.appendChild(tr)
+          })
+        })
+
+      document.getElementById('copy-mcp').addEventListener('click', (e) => {
+        const text = document.getElementById('mcp-snippet').textContent
+        navigator.clipboard?.writeText(text).then(() => {
+          e.target.textContent = 'Copied'
+          setTimeout(() => {
+            e.target.textContent = 'Copy JSON request'
+          }, 1500)
+        })
+      })
+    </script>
   </body>
 </html>

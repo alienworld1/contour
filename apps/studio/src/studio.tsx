@@ -1,44 +1,50 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { formatUnits } from 'viem'
 import {
+  concavity,
   example,
   holdValue,
   tokenAmount,
 } from '../../../packages/contracts/compile.ts'
 import type {
-  Failure,
+  Plan,
   Snapshot,
   Study,
 } from '../../../packages/contracts/compile.ts'
-import {
-  bindBlueprint,
-  createBlueprint,
-  emptyPreferences,
-} from '../../../packages/contracts/blueprint.ts'
+import { bindBlueprint } from '../../../packages/contracts/blueprint.ts'
 import type { Blueprint } from '../../../packages/contracts/blueprint.ts'
-import { checkpointWall } from '../../../packages/contracts/geometry.ts'
-import { committeeRequest } from '../../../packages/contracts/committee.ts'
-import type { Preferences } from '../../../packages/contracts/committee.ts'
 import {
-  AmountField,
+  checkpointWall,
+  inventoryAt,
+} from '../../../packages/contracts/geometry.ts'
+import {
+  committeeRequest,
+  marketMetric,
+} from '../../../packages/contracts/committee.ts'
+import {
   Capacity,
   Checkpoints,
   CompileStatus,
   Inventory,
   PlanDetails,
+  ReserveControl,
   Resolution,
   useSnapshotAge,
 } from './mandate.tsx'
 import { Plots } from './plots.tsx'
+import type { RecoveryAction } from './plots.tsx'
 import {
   CommitteeResults,
   MandateDraft,
   MandatePreferences,
-  depthLabel,
   overlayFor,
 } from './committee.tsx'
 import { useCommittee } from './committee-state.ts'
+import { loadRecordedSessions } from './recorded-committee.ts'
+import type { RecordedSession } from './recorded-committee.ts'
 import {
   createHistory,
+  defaultPreferences,
   editable,
   fromTemplate,
   historyReducer,
@@ -55,10 +61,27 @@ import {
 } from './blueprint.tsx'
 import type { BlueprintView } from './blueprint.tsx'
 import { choiceFor, loadStudy, readBasis, saveStudy } from './study-storage.ts'
-import type { SavedStudy } from './study-storage.ts'
+import type { ContextChoice, SavedStudy } from './study-storage.ts'
 import { AgentSheet, useAgent } from './agent.tsx'
 import { WalletExecution } from './wallet.tsx'
 import { latestWalletDesign, sepoliaChain, useWallet } from './wallet-state.ts'
+import {
+  CommitteeIcon,
+  LayersIcon,
+  MoonIcon,
+  PlusIcon,
+  RedoIcon,
+  RefreshIcon,
+  ShareIcon,
+  SunIcon,
+  UndoIcon,
+} from './icons.tsx'
+
+const SAMPLE_PROMPTS = [
+  'Hold 40% quote in reserve, provide tight two-sided depth around spot with up to 3 positions.',
+  'Protect downside near the lower bound and favor payoff fit within 2 positions.',
+  'Deliver quote and base capacity within 1.5% movement while retaining treasury reserve.',
+] as const
 
 function initialTheme() {
   try {
@@ -68,22 +91,101 @@ function initialTheme() {
   }
 }
 
-function templatePreview(index: number) {
-  const values = [
-    [38, 28, 16, 11, 8],
-    [42, 29, 22, 18, 17],
-    [39, 29, 20, 14, 10],
-  ][index]
-  return values.map((value, x) => `${5 + x * 24},${value}`).join(' ')
+function parseUrlMarket(): Snapshot['market'] | undefined {
+  try {
+    const param = new URLSearchParams(window.location.search).get('market')
+    if (param === 'draft' || param === 'example') return 'example'
+    if (param === 'concavity') return 'concavity'
+    if (param === 'sepolia') return 'sepolia'
+    if (param === 'hedera') return 'hedera'
+  } catch {
+    // Ignore malformed browser query state.
+  }
+  return undefined
+}
+
+function readInitialHash(): { design?: Blueprint; error: string } {
+  try {
+    return { design: linkedBlueprint(), error: '' }
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : 'Blueprint link is malformed.',
+    }
+  }
+}
+
+function initialSelected(basis: Snapshot, study: Study) {
+  if (basis.market === 'concavity') {
+    const attempt = study.checkpoints.find((point) => point.id === 'attempt')
+    if (attempt) return attempt.id
+  }
+  return (
+    [...study.checkpoints].sort((a, b) => a.price - b.price)[0]?.id ?? 'left'
+  )
+}
+
+function templateSvgPoints(basis: Snapshot, name: Template) {
+  const draft = fromTemplate(basis, name)
+  const [lo, hi] = basis.domain
+  const points = [
+    ...draft.checkpoints.map((p) => ({
+      price: p.price,
+      value: Number(p.target),
+    })),
+    { price: basis.spot, value: holdValue(basis, basis.spot) },
+  ].sort((a, b) => a.price - b.price)
+  const loVal = holdValue(basis, lo)
+  const hiVal = holdValue(basis, hi)
+  const minVal = Math.min(loVal, ...points.map((p) => p.value))
+  const maxVal = Math.max(hiVal, ...points.map((p) => p.value), minVal + 1)
+  const mapX = (p: number) => 8 + ((p - lo) / Math.max(1e-9, hi - lo)) * 92
+  const mapY = (v: number) =>
+    41 - ((v - minVal) / Math.max(1e-9, maxVal - minVal)) * 33
+  return {
+    hold: `${mapX(lo).toFixed(1)},${mapY(loVal).toFixed(1)} ${mapX(hi).toFixed(1)},${mapY(hiVal).toFixed(1)}`,
+    curve: points
+      .map((pt) => `${mapX(pt.price).toFixed(1)},${mapY(pt.value).toFixed(1)}`)
+      .join(' '),
+    spotX: mapX(basis.spot).toFixed(1),
+    spotY: mapY(holdValue(basis, basis.spot)).toFixed(1),
+  }
 }
 
 export function Studio() {
   const [theme, setTheme] = useState(initialTheme)
   const [restored] = useState(latestWalletDesign)
-  const [basis, setBasis] = useState(restored?.basis ?? example)
-  const [market, setMarket] = useState<Snapshot['market']>(basis.market)
-  const [address, setAddress] = useState(basis.account ?? '')
-  const [invert, setInvert] = useState(choiceFor(basis).invert)
+  const [urlMarket] = useState(parseUrlMarket)
+  const [initialHash] = useState(readInitialHash)
+
+  const defaultBasis = restored?.basis
+    ? restored.basis
+    : urlMarket === 'concavity'
+      ? concavity
+      : example
+  const shouldBootLive =
+    !restored &&
+    !initialHash.design &&
+    !initialHash.error &&
+    (!urlMarket || urlMarket === 'sepolia' || urlMarket === 'hedera')
+  const targetBootMarket: 'sepolia' | 'hedera' =
+    urlMarket === 'hedera' ? 'hedera' : 'sepolia'
+
+  const [basis, setBasis] = useState<Snapshot>(defaultBasis)
+  const [bootingLive, setBootingLive] = useState(shouldBootLive)
+  const [liveBootError, setLiveBootError] = useState(false)
+  const [market, setMarket] = useState<Snapshot['market']>(
+    shouldBootLive ? targetBootMarket : defaultBasis.market,
+  )
+  const [contextMarket, setContextMarket] = useState<Snapshot['market']>(
+    shouldBootLive ? targetBootMarket : defaultBasis.market,
+  )
+  const [address, setAddress] = useState(defaultBasis.account ?? '')
+  const [invert, setInvert] = useState(choiceFor(defaultBasis).invert)
+  const [contextInvert, setContextInvert] = useState(
+    choiceFor(defaultBasis).invert,
+  )
+
   const wallet = useWallet()
   const agent = useAgent()
   const [agentMode, setAgentMode] = useState<'activity' | 'authorize'>()
@@ -93,532 +195,488 @@ export function Studio() {
   const [recovery, setRecovery] = useState<SavedStudy>()
   const [storageMessage, setStorageMessage] = useState('')
   const [blueprintView, setBlueprintView] = useState<BlueprintView>()
-  const [importMessage, setImportMessage] = useState('')
+  const [importMessage, setImportMessage] = useState(initialHash.error)
   const importInput = useRef<HTMLInputElement>(null)
+  const userTouchedRef = useRef(false)
+  const contextDetailsRef = useRef<HTMLDetailsElement>(null)
+
   const [history, dispatch] = useReducer(
     historyReducer,
-    {
-      name: restored
-        ? (templates.find(({ name }) => name === restored.name)?.name ??
-          'Manual study')
-        : 'The Commons',
-      study: restored?.study ?? fromTemplate(example, 'The Commons'),
-      preferences: emptyPreferences,
+    undefined,
+    (): ReturnType<typeof createHistory> => {
+      if (restored) {
+        return createHistory({
+          name: restored.name as Template,
+          study: restored.study,
+          preferences: defaultPreferences(restored.basis),
+        })
+      }
+      const study = fromTemplate(defaultBasis, 'The Commons')
+      return createHistory({
+        name: 'The Commons',
+        study,
+        preferences: defaultPreferences(defaultBasis),
+      })
     },
-    createHistory,
   )
-  const { study, name, preferences } = history.present
-  const [selected, setSelected] = useState('left')
+
+  const design = history.present
+  const study = design.study
+  const [selected, setSelected] = useState(() =>
+    initialSelected(defaultBasis, history.present.study),
+  )
+  const [cursor, setCursor] = useState(defaultBasis.spot)
   const [dragging, setDragging] = useState(false)
-  const [cursor, setCursor] = useState(basis.spot)
+  const [addMode, setAddMode] = useState(false)
+  const [highlightedRange, setHighlightedRange] = useState<number | null>(null)
+  const [presetOpen, setPresetOpen] = useState(false)
+  const [modalMandateOpen, setModalMandateOpen] = useState(false)
   const presetDialog = useRef<HTMLDialogElement>(null)
-  const startDesign = useRef<HTMLButtonElement>(null)
-  const committeeButton = useRef<HTMLButtonElement>(null)
-  const descriptionField = useRef<HTMLTextAreaElement>(null)
-  const preferencesForm = useRef<HTMLDivElement>(null)
+
   const [committeeOpen, setCommitteeOpen] = useState(false)
-  const [committeeTab, setCommitteeTab] = useState<'design' | 'compare'>(
+  const [committeeView, setCommitteeView] = useState<'compare' | 'design'>(
     'compare',
   )
   const [description, setDescription] = useState('')
-  const [viewPlan, setViewPlan] = useState<{ runId: string; planId: string }>()
-  const [comparePlan, setComparePlan] = useState<{
-    runId: string
-    planId: string
-  }>()
-  const committee = useCommittee(committeeOpen)
-  const id = useRef(
-    Math.max(
-      0,
-      ...(restored?.study.checkpoints ?? []).map(({ id }) =>
-        /^point-\d+$/.test(id) ? Number(id.slice(6)) : 0,
-      ),
-    ),
-  )
-  const expired = useSnapshotAge(basis)
-  const compilation = useCompilation(
-    study,
-    history.revision,
-    basis,
-    dragging || expired || !storageReady,
-  )
-  const option = compilation.active?.result?.alternatives[study.ceiling]
-  const plan = !expired && option?.status === 'compiled' ? option : undefined
-  const priorOption = compilation.previous?.result?.alternatives[study.ceiling]
-  const priorPlan = priorOption?.status === 'compiled' ? priorOption : undefined
-  const beforeOption =
-    compilation.before?.result?.alternatives[compilation.before.request.ceiling]
-  const before = beforeOption?.status === 'compiled' ? beforeOption : undefined
-  const problem: Failure | undefined = expired
-    ? {
-        status: 'unavailable',
-        category: 'stale',
-        reason: 'Pool snapshot expired. Refresh pool data.',
-      }
-    : (compilation.active?.failure ??
-      (option?.status === 'compiled' ? undefined : option))
-  const updating = !compilation.active && !expired && !compilation.validation
-  const visiblePlan = plan ?? (updating ? priorPlan : undefined)
-  const run = committee.entry
-  const staleRun = Boolean(
-    run &&
-    (expired ||
-      run.request.design.snapshotId !== basis.id ||
-      run.request.design.revision !== history.revision ||
-      JSON.stringify(run.request.preferences) !== JSON.stringify(preferences)),
-  )
-  const decided =
-    run?.decision?.kind === 'SELECT' || run?.decision?.kind === 'HOLD'
-      ? run.decision.planId
-      : undefined
-  const activeId =
-    run && viewPlan?.runId === run.id
-      ? viewPlan.planId
-      : (decided ?? run?.proposals[0]?.planId ?? run?.plans.at(-1)?.planId)
-  const comparisonId =
-    run && comparePlan?.runId === run.id && comparePlan.planId !== activeId
-      ? comparePlan.planId
-      : undefined
-  const overlays =
-    committeeOpen && run && !staleRun
-      ? [activeId, comparisonId].flatMap((id) => {
-          const allocation = run.plans.find(({ planId }) => planId === id)
-          return allocation ? [overlayFor(run, allocation)] : []
-        })
-      : []
-  const walletCandidate = committeeOpen
-    ? !staleRun && run?.status === 'complete' && run.decision?.kind === 'SELECT'
-      ? run.plans.find(({ planId }) => planId === decided)
-      : undefined
-    : plan
-  const selectedPoint =
-    study.checkpoints.find((point) => point.id === selected) ??
-    study.checkpoints[0]
-  const walls = study.checkpoints
-    .filter(({ target }) => target && Number.isFinite(Number(target)))
-    .map((point) => checkpointWall(basis, study.checkpoints, point))
-  const wall =
-    walls.find((entry) => entry?.id === selectedPoint?.id) ??
-    walls.find(Boolean)
-  const quote = basis.quote.symbol
-  const live = market === 'sepolia' || market === 'hedera'
-  const changesContext =
-    market !== basis.market ||
-    (live &&
-      (invert !==
-        (basis.base.symbol === 'USDC' || basis.base.symbol === 'SAUCE') ||
-        address.trim().toLowerCase() !== (basis.account ?? '').toLowerCase()))
+  const [selectedPlan, setSelectedPlan] = useState<string>()
+  const [comparedPlan, setComparedPlan] = useState<string>()
+  const [clarifyHint, setClarifyHint] = useState('')
+  const committee = useCommittee(committeeOpen || presetOpen)
 
+  const [recordedSessions, setRecordedSessions] = useState<RecordedSession[]>(
+    [],
+  )
+  const [activeRecordedId, setActiveRecordedId] = useState<string>()
+  const [recordedPlanId, setRecordedPlanId] = useState<string>()
+  const [recordedCompareId, setRecordedCompareId] = useState<string>()
+
+  const compilation = useCompilation(study, history.revision, basis, dragging)
+  const currentAlt = compilation.active?.result?.alternatives[study.ceiling]
+  const activePlan = currentAlt?.status === 'compiled' ? currentAlt : undefined
+  const activeFailure =
+    compilation.active?.failure ??
+    (currentAlt?.status === 'infeasible' ? currentAlt : undefined)
+  const previousAlt = compilation.previous?.result?.alternatives[study.ceiling]
+  const previousPlan =
+    previousAlt?.status === 'compiled' ? previousAlt : undefined
+  const displayedPlan = activePlan ?? (activeFailure ? undefined : previousPlan)
+  const stale = !activePlan && Boolean(displayedPlan) && !activeFailure
+  const snapshotExpired = useSnapshotAge(basis)
+
+  const selectedPoint = study.checkpoints.find((p) => p.id === selected)
+  const wall =
+    (selectedPoint &&
+      checkpointWall(basis, study.checkpoints, selectedPoint)) ||
+    study.checkpoints
+      .map((p) => checkpointWall(basis, study.checkpoints, p))
+      .find(Boolean)
+
+  // Handle dark/light root attribute & persistence.
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     try {
       localStorage.setItem('contour-theme', theme)
     } catch {
-      // The theme can still change for the current page.
+      // Ignore private browsing storage restrictions.
     }
   }, [theme])
 
+  // Sync preset dialog open/close.
+  useEffect(() => {
+    const dialog = presetDialog.current
+    if (!dialog) return
+    if (presetOpen && !dialog.open) dialog.showModal()
+    if (!presetOpen && dialog.open) dialog.close()
+  }, [presetOpen])
+
+  // Load #blueprint= import on initial mount.
+  useEffect(() => {
+    if (initialHash.design) {
+      setBlueprintView({ kind: 'import', design: initialHash.design })
+    }
+  }, [initialHash.design])
+
+  // Initial mount: restore IndexedDB study or boot live Ethereum Sepolia / Hedera snapshot.
   useEffect(() => {
     const controller = new AbortController()
-    async function restore() {
+    let finished = false
+
+    async function initialize() {
+      let saved: SavedStudy | undefined
       try {
-        const saved = await loadStudy()
-        if (!saved || controller.signal.aborted) return
-        const { market, address, invert } = saved.context
-        setMarket(market)
-        setAddress(address ?? '')
-        setInvert(invert)
-        try {
-          const next = await readBasis(saved.context, controller.signal)
-          if (!controller.signal.aborted) restoreHistory(saved, next)
-        } catch {
-          if (!controller.signal.aborted) {
-            setRecovery(saved)
-            setPoolMessage('Saved pool unavailable. Open the context to retry.')
-          }
-        }
+        saved = await loadStudy()
       } catch {
-        if (!controller.signal.aborted)
-          setStorageMessage('Local study storage is unavailable.')
-      } finally {
-        if (!controller.signal.aborted) setStorageReady(true)
+        // IndexedDB disabled or blocked; continue cleanly.
+      }
+      if (controller.signal.aborted) return
+      setStorageReady(true)
+
+      const canRestoreSaved =
+        Boolean(saved) &&
+        !restored &&
+        !initialHash.design &&
+        !initialHash.error &&
+        (!urlMarket || saved?.context.market === urlMarket)
+
+      if (canRestoreSaved && saved) {
+        if (userTouchedRef.current) {
+          setRecovery(saved)
+          setBootingLive(false)
+          return
+        }
+        const savedBasis =
+          saved.context.market === 'concavity'
+            ? concavity
+            : saved.context.market === 'example'
+              ? example
+              : undefined
+        dispatch({ type: 'restore', history: saved.history })
+        setSelected(saved.selected)
+        setMarket(saved.context.market)
+        setContextMarket(saved.context.market)
+        setInvert(saved.context.invert)
+        setAddress(saved.context.address ?? '')
+        if (savedBasis) {
+          setBasis(savedBasis)
+          setCursor(savedBasis.spot)
+          setBootingLive(false)
+          return
+        }
+        try {
+          const live = await readBasis(saved.context, controller.signal)
+          if (controller.signal.aborted) return
+          setBasis(live)
+          setMarket(live.market)
+          setContextMarket(live.market)
+          setCursor(live.spot)
+          setBootingLive(false)
+          setLiveBootError(false)
+        } catch {
+          if (controller.signal.aborted) return
+          setBootingLive(false)
+          setLiveBootError(true)
+          setBasis(example)
+          setMarket('example')
+          setContextMarket('example')
+          setCursor(example.spot)
+        }
+        return
+      }
+
+      if (!shouldBootLive) {
+        setBootingLive(false)
+        return
+      }
+
+      try {
+        const live = await readBasis(
+          { market: targetBootMarket, invert: false },
+          controller.signal,
+        )
+        if (controller.signal.aborted) return
+        finished = true
+        setBootingLive(false)
+        setLiveBootError(false)
+        applyFreshSnapshot(live, !userTouchedRef.current)
+      } catch {
+        if (controller.signal.aborted) return
+        setBootingLive(false)
+        setLiveBootError(true)
+        setMarket('example')
+        setContextMarket('example')
       }
     }
-    void restore()
-    return () => controller.abort()
-  }, [])
 
-  const { past, present, future } = history
+    void initialize()
+    return () => {
+      if (!finished) controller.abort()
+    }
+  }, [
+    initialHash.design,
+    initialHash.error,
+    restored,
+    shouldBootLive,
+    targetBootMarket,
+    urlMarket,
+  ])
+
+  // Persist workspace to IndexedDB once user modifies or restores it.
   useEffect(() => {
-    if (!storageReady || recovery || dragging || storageMessage) return
+    if (
+      !storageReady ||
+      recovery ||
+      bootingLive ||
+      activeRecordedId ||
+      (history.revision === 0 && basis.market === 'example' && shouldBootLive)
+    )
+      return
     void saveStudy({
       version: 1,
       context: choiceFor(basis),
-      history: { past, present, future },
       selected,
-    }).catch(() =>
-      setStorageMessage('Study could not be saved on this device.'),
-    )
+      history: {
+        present: history.present,
+        past: history.past,
+        future: history.future,
+      },
+    }).catch(() => {
+      setStorageMessage('Unable to persist local workspace in browser storage.')
+    })
   }, [
     storageReady,
     recovery,
-    dragging,
-    storageMessage,
+    bootingLive,
+    activeRecordedId,
     basis,
-    past,
-    present,
-    future,
     selected,
+    history.present,
+    history.past,
+    history.future,
+    history.revision,
+    shouldBootLive,
   ])
 
+  // Fetch static verified recorded sessions when Committee opens.
   useEffect(() => {
-    function openLink() {
-      try {
-        const design = linkedBlueprint()
-        if (design) {
-          setBlueprintView({ kind: 'import', design })
-          setImportMessage('')
-        }
-      } catch (error) {
-        clearBlueprintLink()
-        setImportMessage(
-          error instanceof Error ? error.message : 'Invalid blueprint link.',
-        )
-      }
-    }
-    openLink()
-    window.addEventListener('hashchange', openLink)
-    return () => window.removeEventListener('hashchange', openLink)
-  }, [])
+    if (!committeeOpen || recordedSessions.length > 0) return
+    void loadRecordedSessions()
+      .then(setRecordedSessions)
+      .catch(() => {
+        // Recorded archive optional in offline bundle.
+      })
+  }, [committeeOpen, recordedSessions.length])
 
-  function restoreHistory(saved: SavedStudy, next: Snapshot) {
+  function applyFreshSnapshot(next: Snapshot, resetDesign = true) {
     setBasis(next)
+    setMarket(next.market)
+    setContextMarket(next.market)
+    const choice = choiceFor(next)
+    setInvert(choice.invert)
+    setContextInvert(choice.invert)
+    setAddress(choice.address ?? '')
     setCursor(next.spot)
-    dispatch({ type: 'restore', history: saved.history })
-    setSelected(saved.selected)
-    setRecovery(undefined)
+    setPoolMessage('')
+    setHighlightedRange(null)
+    if (resetDesign) {
+      const templateName: Template =
+        history.present.name === 'Manual study'
+          ? 'The Commons'
+          : history.present.name
+      const nextStudy = fromTemplate(next, templateName)
+      dispatch({
+        type: 'reset',
+        design: {
+          name: templateName,
+          study: nextStudy,
+          preferences: defaultPreferences(next),
+        },
+      })
+      setSelected(initialSelected(next, nextStudy))
+    }
   }
 
-  function setPreferences(next: Preferences) {
-    dispatch({
-      type: 'edit',
-      change: (current) => ({
-        ...current,
-        preferences: next,
-        source: undefined,
-      }),
-    })
+  async function switchContext(
+    choice: ContextChoice,
+    resetDesign = true,
+    closePopover = true,
+  ) {
+    userTouchedRef.current = true
+    setLoadingPool(true)
+    setPoolMessage('')
+    setLiveBootError(false)
+    setActiveRecordedId(undefined)
+    try {
+      const next = await readBasis(choice)
+      applyFreshSnapshot(next, resetDesign)
+      if (closePopover && contextDetailsRef.current)
+        contextDetailsRef.current.open = false
+    } catch (err) {
+      setPoolMessage(
+        err instanceof Error ? err.message : 'Pool data unavailable. Retry.',
+      )
+    } finally {
+      setLoadingPool(false)
+    }
   }
 
-  function edit(update: (current: Study) => Study, key?: string) {
+  function applyPreset(name: Template) {
+    userTouchedRef.current = true
+    const nextStudy = fromTemplate(basis, name)
     dispatch({
-      type: 'edit',
-      key,
-      change: (current) => {
-        const next = update(current.study)
-        return next === current.study
-          ? current
-          : { ...current, study: next, source: undefined }
+      type: 'reset',
+      design: {
+        name,
+        study: nextStudy,
+        preferences: defaultPreferences(basis),
       },
     })
+    setSelected(initialSelected(basis, nextStudy))
+    setCursor(basis.spot)
+    setAddMode(false)
+    setHighlightedRange(null)
+    setPresetOpen(false)
+    setModalMandateOpen(false)
   }
 
-  function editPoint(
-    pointId: string,
-    change: Partial<Study['checkpoints'][number]>,
-    key?: string,
-  ) {
-    edit(
-      (current) => ({
-        ...current,
-        checkpoints: current.checkpoints.map((point) =>
-          point.id === pointId ? { ...point, ...change } : point,
-        ),
-      }),
-      key,
+  function startBlank() {
+    userTouchedRef.current = true
+    const [lo, hi] = basis.domain
+    const leftPrice = Number((lo + (basis.spot - lo) * 0.45).toPrecision(5))
+    const rightPrice = Number(
+      (basis.spot + (hi - basis.spot) * 0.45).toPrecision(5),
     )
+    const blankStudy: Study = {
+      reserve: '0',
+      ceiling: 2,
+      depth: { kind: 'none' },
+      checkpoints: [
+        {
+          id: 'p1',
+          price: leftPrice,
+          target: editable(Number(holdValue(basis, leftPrice).toPrecision(6))),
+          pinned: false,
+          tolerance: '0',
+        },
+        {
+          id: 'p2',
+          price: rightPrice,
+          target: editable(Number(holdValue(basis, rightPrice).toPrecision(6))),
+          pinned: false,
+          tolerance: '0',
+        },
+      ],
+    }
+    dispatch({
+      type: 'reset',
+      design: {
+        name: 'Manual study',
+        study: blankStudy,
+        preferences: defaultPreferences(basis),
+      },
+    })
+    setSelected('p1')
+    setPresetOpen(false)
+    setModalMandateOpen(false)
   }
 
-  function addPoint() {
-    const occupied = new Set([
+  function editStudy(change: (current: Study) => Study, key?: string) {
+    userTouchedRef.current = true
+    dispatch({
+      type: 'edit',
+      key,
+      change: (current) => ({ ...current, study: change(current.study) }),
+    })
+  }
+
+  function endEdit() {
+    dispatch({ type: 'endEdit' })
+  }
+
+  function addCheckpoint(atPrice?: number, atTarget?: number) {
+    if (study.checkpoints.length >= 12) return
+    const [lo, hi] = basis.domain
+    const candidatePrice = atPrice
+      ? Math.min(hi - 1e-6, Math.max(lo + 1e-6, Number(atPrice.toPrecision(4))))
+      : undefined
+    const existingPrices = new Set([
       basis.spot,
       ...study.checkpoints.map((p) => p.price),
     ])
-    const prices = [basis.domain[0], ...occupied, basis.domain[1]].sort(
-      (a, b) => a - b,
-    )
-    const widest = prices
-      .slice(1)
-      .reduce(
-        (best, price, index) =>
-          price - prices[index] > best[1] - best[0]
-            ? [prices[index], price]
-            : best,
-        [basis.domain[0], basis.domain[0]],
-      )
-    const price = occupied.has(cursor) ? (widest[0] + widest[1]) / 2 : cursor
-    let pointId: string
-    do pointId = 'point-' + ++id.current
-    while (study.checkpoints.some((point) => point.id === pointId))
-    edit((current) => ({
+    let price = candidatePrice ?? Number(((basis.spot + hi) / 2).toPrecision(4))
+    if (existingPrices.has(price)) {
+      const span = hi - lo
+      for (let i = 1; i <= 18; i++) {
+        const probe = Number((lo + (span * i) / 19).toPrecision(4))
+        if (!existingPrices.has(probe)) {
+          price = probe
+          break
+        }
+      }
+    }
+    const id = 'p' + (Date.now() % 100000)
+    const targetVal =
+      atTarget !== undefined ? Math.max(0, atTarget) : holdValue(basis, price)
+    editStudy((current) => ({
       ...current,
       checkpoints: [
         ...current.checkpoints,
         {
-          id: pointId,
+          id,
           price,
-          target: editable(holdValue(basis, price)),
+          target: editable(Number(targetVal.toPrecision(6))),
           pinned: false,
           tolerance: '0',
         },
       ],
     }))
-    setSelected(pointId)
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLInputElement>('input[name="Checkpoint price"]')
-        ?.focus(),
-    )
+    setSelected(id)
+    setAddMode(false)
   }
 
-  function useTemplate(choice: Template) {
-    dispatch({
-      type: 'edit',
-      change: (current) => ({
-        name: choice,
-        study: fromTemplate(basis, choice),
-        preferences: current.preferences,
-      }),
-    })
-    setSelected('left')
-    presetDialog.current?.close()
-  }
-
-  function applyBasis(next: Snapshot, preserve: boolean) {
-    setBasis(next)
-    setCursor(next.spot)
-    if (!preserve) {
-      dispatch({
-        type: 'reset',
-        design: {
-          name: 'The Commons',
-          study: fromTemplate(next, 'The Commons'),
-          preferences: emptyPreferences,
-        },
-      })
-      setSelected(next.market === 'concavity' ? 'attempt' : 'left')
-    }
-  }
-
-  async function openContext(account = address.trim()) {
-    if (!storageReady) return
-    setPoolMessage('')
-    setLoadingPool(true)
-    try {
-      const choice = {
-        market,
-        invert: live && invert,
-        address: live && account ? account : undefined,
-      }
-      const next = await readBasis(choice)
-      if (
-        recovery &&
-        recovery.context.market === next.market &&
-        recovery.context.invert === choiceFor(next).invert &&
-        (recovery.context.address ?? '').toLowerCase() ===
-          (next.account ?? '').toLowerCase()
-      ) {
-        restoreHistory(recovery, next)
-        return
-      }
-      if (next.id === basis.id) return
-      const preserve =
-        basis.market === next.market &&
-        basis.base.symbol === next.base.symbol &&
-        basis.account === next.account
-      const { source, units } = history.present
-      if (!preserve && units) {
-        const design =
-          source ??
-          createBlueprint(
-            name,
-            study,
-            preferences,
-            basis,
-            units,
-            selectedPoint?.id,
-          )
-        setBlueprintView({ kind: 'import', design, next })
-        return
-      }
-      setRecovery(undefined)
-      applyBasis(next, preserve)
-    } catch (error) {
-      setPoolMessage(
-        live && account && !/^0x[0-9a-fA-F]{40}$/.test(account)
-          ? 'Enter a valid EVM address.'
-          : error instanceof Error && error.name === 'ZodError'
-            ? 'Check the study fields before changing its context.'
-            : 'Pool or study translation unavailable. Retry.',
-      )
-    } finally {
-      setLoadingPool(false)
-    }
-  }
-
-  function openBlueprint(design: Blueprint, next: Snapshot) {
-    const bound = bindBlueprint(design, next)
-    const choice = choiceFor(next)
-    setBasis(next)
-    setMarket(choice.market)
-    setInvert(choice.invert)
-    setAddress(choice.address ?? '')
-    setCursor(next.spot)
-    setPoolMessage('')
-    setImportMessage('')
-    setRecovery(undefined)
-    setCommitteeOpen(false)
-    setSelected(design.selected ?? bound.study.checkpoints[0]?.id ?? '')
-    dispatch({
-      type: 'reset',
-      design: {
-        ...bound,
-        name: design.name,
-        units: design.units,
-        source: design,
-      },
-    })
-    closeBlueprint()
-  }
-
-  function closeBlueprint() {
-    clearBlueprintLink()
-    setBlueprintView(undefined)
-  }
-
-  async function importFile(file: File) {
-    try {
-      const design = await readBlueprintFile(file)
-      setImportMessage('')
-      presetDialog.current?.close()
-      setBlueprintView({ kind: 'import', design })
-    } catch (error) {
-      setImportMessage(
-        error instanceof Error ? error.message : 'Blueprint could not be read.',
-      )
-    }
-  }
-
-  async function connectWallet() {
-    setLoadingPool(true)
-    try {
-      const account = await wallet.connect()
-      if (account) {
-        setAddress(account)
-        await openContext(account)
-      }
-    } finally {
-      setLoadingPool(false)
-    }
-  }
-
-  function scrub(price: number) {
-    setCursor(Math.min(basis.domain[1], Math.max(basis.domain[0], price)))
-  }
-
-  const poolPrice = `${measure.format(basis.spot)} ${quote}`
-  const walletBasis =
-    basis.market === 'sepolia' &&
-    !changesContext &&
-    wallet.identity?.chain === sepoliaChain &&
-    Boolean(basis.account) &&
-    basis.account?.toLowerCase() === wallet.identity.account?.toLowerCase()
-  const agentBasis =
-    basis.market === 'hedera' &&
-    !changesContext &&
-    Boolean(agent.session) &&
-    basis.account?.toLowerCase() === agent.session?.info.address.toLowerCase()
-  const provenance =
-    basis.provenance === 'synthetic'
-      ? 'Synthetic balances · Evaluation only'
-      : walletBasis
-        ? 'Connected Sepolia wallet'
-        : agentBasis
-          ? 'Connected Hedera operator'
-          : basis.balances === 'account'
-            ? 'Read-only account balances · Evaluation only'
-            : 'Example balances · Evaluation only'
-
-  const submission = committeeRequest.safeParse({
-    schemaVersion: 1,
-    design: {
-      ...study,
-      schemaVersion: 2,
-      snapshotId: basis.id,
-      revision: history.revision,
-    },
-    preferences,
-  })
-  const draft =
-    committee.draft?.snapshotId === basis.id &&
-    committee.draft.revision === history.revision
-      ? committee.draft.value
-      : undefined
-  const canAuthorize =
-    agentBasis &&
-    submission.success &&
-    !expired &&
-    Boolean(committee.availability?.enabled) &&
-    !committee.task &&
-    run?.status !== 'running' &&
-    !draft
-
-  function openCommittee() {
-    presetDialog.current?.close()
-    setCommitteeOpen(true)
-    setCommitteeTab('compare')
-    requestAnimationFrame(() => descriptionField.current?.focus())
-  }
-
-  function closeCommittee(field?: string) {
-    setCommitteeOpen(false)
-    requestAnimationFrame(() => {
-      const selector = {
-        checkpoints: '.point-select',
-        reserve: '#studio-reserve input',
-        depth: '#studio-depth select',
-        ceiling: '.detents button',
-        priority: '#committee-priorities select',
-        payoffLatitude: '#committee-priorities input',
-      }[field ?? '']
-      if (selector) {
-        const target = document.querySelector<HTMLElement>(selector)
-        if (target) {
-          target.focus()
-          return
-        }
-      }
-      committeeButton.current?.focus()
-    })
-  }
-
-  function applyDraft() {
-    if (!draft) return
-    const checkpoints = draft.checkpoints?.map((point) => ({
-      ...point,
-      id: 'point-' + ++id.current,
+  function removeCheckpoint(id: string) {
+    editStudy((current) => ({
+      ...current,
+      checkpoints: current.checkpoints.filter((p) => p.id !== id),
     }))
+    if (selected === id) {
+      const remaining = study.checkpoints.filter((p) => p.id !== id)
+      setSelected(remaining[0]?.id ?? '')
+    }
+  }
+
+  function useWallLimit() {
+    if (!wall) return
+    editStudy((current) => ({
+      ...current,
+      checkpoints: current.checkpoints.map((p) =>
+        p.id === wall.id
+          ? { ...p, target: editable(Number(wall.limit.toPrecision(6))) }
+          : p,
+      ),
+    }))
+  }
+
+  function applyRecovery(action: RecoveryAction) {
+    if (action.kind === 'reserve') {
+      editStudy((current) => ({ ...current, reserve: action.reserve }))
+    } else if (action.kind === 'maxMove') {
+      editStudy((current) =>
+        current.depth.kind === 'trade'
+          ? { ...current, depth: { ...current.depth, maxMove: action.maxMove } }
+          : current,
+      )
+    } else if (action.kind === 'bandMinimum') {
+      editStudy((current) =>
+        current.depth.kind === 'band'
+          ? {
+              ...current,
+              depth: { ...current.depth, minimum: action.minimum },
+            }
+          : current,
+      )
+    } else if (action.kind === 'ceiling') {
+      editStudy((current) => ({ ...current, ceiling: action.ceiling }))
+    }
+  }
+
+  function applyInferredDraft(closeStartDialog = false) {
+    if (!committee.draft) return
+    const draft = committee.draft.value
+    userTouchedRef.current = true
     dispatch({
       type: 'edit',
       change: (current) => ({
         ...current,
-        source: undefined,
         study: {
-          ...current.study,
           reserve: draft.reserve ?? current.study.reserve,
           ceiling: draft.ceiling ?? current.study.ceiling,
+          checkpoints: draft.checkpoints
+            ? draft.checkpoints.map((point, index) => ({
+                ...point,
+                id: 'd' + index,
+              }))
+            : current.study.checkpoints,
           depth: draft.depth ?? current.study.depth,
-          checkpoints: checkpoints ?? current.study.checkpoints,
         },
         preferences: {
           priority: draft.priority ?? current.preferences.priority,
@@ -629,720 +687,917 @@ export function Studio() {
       }),
     })
     committee.setDraft(undefined)
-    closeCommittee('priority')
+    if (closeStartDialog) {
+      setPresetOpen(false)
+      setModalMandateOpen(false)
+    }
   }
 
+  const activeRecorded = recordedSessions.find((s) => s.id === activeRecordedId)
+
+  const committeeMatchesCurrent =
+    Boolean(committee.entry) &&
+    Boolean(committee.entry?.request.design) &&
+    committee.entry?.request.design.snapshotId === basis.id &&
+    committee.entry?.context.spot === basis.spot &&
+    committee.entry?.request.design.reserve === study.reserve &&
+    committee.entry?.request.design.ceiling === study.ceiling &&
+    JSON.stringify(committee.entry?.request.design.checkpoints) ===
+      JSON.stringify(study.checkpoints) &&
+    JSON.stringify(committee.entry?.request.design.depth) ===
+      JSON.stringify(study.depth) &&
+    JSON.stringify(committee.entry.request.preferences) ===
+      JSON.stringify(design.preferences)
+
+  const committeeStale = Boolean(committee.entry) && !committeeMatchesCurrent
+
+  const canConvene =
+    Boolean(committee.availability?.enabled) &&
+    !committee.task &&
+    !committee.draft &&
+    !dragging &&
+    !compilation.validation &&
+    !snapshotExpired &&
+    design.preferences.priority !== null &&
+    design.preferences.unresolved.length === 0
+
+  function conveneCommittee(
+    authorized?: Parameters<typeof committee.convene>[1],
+  ) {
+    const parsed = committeeRequest.safeParse({
+      schemaVersion: 1,
+      design: {
+        ...study,
+        schemaVersion: 2,
+        revision: history.revision,
+        snapshotId: basis.id,
+      },
+      preferences: design.preferences,
+    })
+    if (!parsed.success) return
+    setActiveRecordedId(undefined)
+    void committee.convene(parsed.data, authorized)
+  }
+
+  // Active Committee run (recorded replay takes display precedence while selected).
+  const visibleRun = activeRecorded?.run ?? committee.entry
+  const visibleBasis = activeRecorded?.basis ?? basis
+  const visibleStudy = activeRecorded
+    ? activeRecorded.run.request.design
+    : study
+  const visibleStale = activeRecorded ? false : committeeStale
+
+  const visibleDefaultPlanId = useMemo(() => {
+    if (!visibleRun) return undefined
+    const d = visibleRun.decision
+    if (d && 'planId' in d) return d.planId
+    return visibleRun.proposals[0]?.planId ?? visibleRun.plans[0]?.planId
+  }, [visibleRun])
+
+  const activeCommitteePlanId = activeRecorded
+    ? (recordedPlanId ?? visibleDefaultPlanId)
+    : (selectedPlan ?? visibleDefaultPlanId)
+  const activeCommitteeCompareId = activeRecorded
+    ? recordedCompareId
+    : comparedPlan
+
+  const committeeOverlays = useMemo(() => {
+    if (!committeeOpen || visibleStale || !visibleRun) return []
+    const items = [
+      visibleRun.plans.find((p) => p.planId === activeCommitteePlanId),
+      visibleRun.plans.find((p) => p.planId === activeCommitteeCompareId),
+    ].filter((item): item is Plan => Boolean(item))
+    return items.map((plan) => overlayFor(visibleRun, plan))
+  }, [
+    committeeOpen,
+    visibleStale,
+    visibleRun,
+    activeCommitteePlanId,
+    activeCommitteeCompareId,
+  ])
+
+  const canvasPlan =
+    committeeOpen && activeRecorded
+      ? visibleRun?.plans.find((p) => p.planId === activeCommitteePlanId)
+      : displayedPlan
+
+  const walletAccount = wallet.identity?.account
+  const walletChain = wallet.identity?.chain
+
+  const executableDesign =
+    !committeeOpen &&
+    !activeRecorded &&
+    basis.market === 'sepolia' &&
+    basis.balances === 'account' &&
+    Boolean(walletAccount) &&
+    walletChain === sepoliaChain &&
+    Boolean(activePlan) &&
+    !activeFailure &&
+    !snapshotExpired &&
+    !dragging &&
+    !compilation.validation
+      ? {
+          basis,
+          plan: activePlan as Plan,
+          study,
+          name: design.name,
+        }
+      : undefined
+
+  const walletWrongNetwork =
+    Boolean(walletAccount) && walletChain !== sepoliaChain
+
+  const templateCards = useMemo(
+    () =>
+      templates.map((entry) => ({
+        entry,
+        svg: templateSvgPoints(basis, entry.name),
+      })),
+    [basis],
+  )
+
+  const studyHeading =
+    basis.market === 'concavity' ? 'Concavity example' : design.name
+
+  const tradeMetric = activePlan?.trades[0]
+
   return (
-    <>
+    <div className="app-shell">
       <header className="global-header">
-        <div className="wordmark">
-          <svg
-            viewBox="0 0 24 24"
-            width="28"
-            height="28"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path d="M3 18C8 9 13 6 21 6M3 18C9 12 14 11 21 11M3 18C9 15 15 16 21 16" />
-          </svg>
-          contour
-        </div>
-        <div className="inline-controls">
-          <a className="quiet-action" href="/evidence/index.html">
-            Evidence
-          </a>
-          <button
-            type="button"
-            className="theme"
-            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-          >
-            {theme === 'light' ? 'Dark theme' : 'Light theme'}
-          </button>
-        </div>
-      </header>
-      <main
-        className="workspace"
-        onKeyDown={(event) => {
-          if (
-            !(event.metaKey || event.ctrlKey) ||
-            event.altKey ||
-            event.key.toLowerCase() !== 'z'
-          )
-            return
-          if (
-            event.target instanceof HTMLElement &&
-            event.target.matches('input, select, textarea, [contenteditable]')
-          )
-            return
-          event.preventDefault()
-          dispatch({ type: event.shiftKey ? 'redo' : 'undo' })
-        }}
-      >
-        <section className="study-header" aria-labelledby="study-name">
-          <div>
-            <p className="workspace-label">
-              <span aria-hidden="true" />
-              {basis.provenance === 'synthetic'
-                ? 'Example workspace'
-                : 'Live pool snapshot'}
-            </p>
-            {(storageMessage ||
-              (importMessage && !presetDialog.current?.open)) && (
-              <p role="status">{storageMessage || importMessage}</p>
-            )}
-            <h1 id="study-name">
-              {basis.market === 'concavity' && name === 'The Commons'
-                ? 'Concavity example'
-                : name}
-            </h1>
-            <p className="study-provenance">{provenance}</p>
+        <div className="header-brand">
+          <div className="wordmark">
+            <svg
+              className="brand-mark"
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              aria-hidden="true"
+            >
+              <path d="M2 16Q7 4 18 4" />
+              <circle cx="10" cy="8.5" r="2.2" />
+            </svg>
+            <span>contour</span>
           </div>
-          <dl className="pool-metadata">
-            <div>
-              <dt>Pair</dt>
-              <dd>
-                {basis.base.symbol} / {quote}
-              </dd>
-            </div>
-            <div>
-              <dt>Pool price</dt>
-              <dd data-testid="pool-price">{poolPrice}</dd>
-            </div>
-            <div>
-              <dt>Pool fee</dt>
-              <dd>
-                {basis.feePpm === null
-                  ? 'Unsupported'
-                  : basis.feePpm / 10000 + '%'}
-              </dd>
-            </div>
-            <div>
-              <dt>Tick spacing</dt>
-              <dd>{basis.tickSpacing}</dd>
-            </div>
-            {basis.observedAt && (
-              <div>
-                <dt>{expired ? 'Expired snapshot' : 'Observed'}</dt>
-                <dd>
-                  <time dateTime={basis.observedAt}>
-                    {new Date(basis.observedAt).toLocaleTimeString()}
-                  </time>
-                </dd>
-              </div>
+          <div className="study-identity">
+            <h1 id="study-name">{studyHeading}</h1>
+            <span className="rev-badge">rev {history.revision}</span>
+            <span className="spot-pill" data-testid="pool-price">
+              {basis.base.symbol}/{basis.quote.symbol} ·{' '}
+              {measure.format(basis.spot)}
+            </span>
+            {bootingLive && (
+              <span className="status-chip connecting">Connecting Sepolia</span>
             )}
-          </dl>
-        </section>
-        <div className="study-toolbar inline-controls">
-          <div className="toolbar-buttons">
+            {walletAccount &&
+              walletChain === sepoliaChain &&
+              basis.market === 'sepolia' && (
+                <span className="status-chip connecting">
+                  Connected Sepolia wallet
+                </span>
+              )}
+            {liveBootError && basis.market === 'example' && !bootingLive && (
+              <span className="status-chip offline">
+                Local draft
+                <button
+                  type="button"
+                  className="chip-action"
+                  onClick={() =>
+                    void switchContext({ market: 'sepolia', invert: false })
+                  }
+                >
+                  Retry Sepolia
+                </button>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div
+          className="market-switcher"
+          role="group"
+          aria-label="Market selector"
+        >
+          {(
+            [
+              { id: 'sepolia', label: 'Sepolia · v4' },
+              { id: 'hedera', label: 'Hedera · V2' },
+              { id: 'example', label: 'Draft' },
+            ] as const
+          ).map((item) => (
             <button
-              ref={startDesign}
-              className="quiet-action primary-action"
+              key={item.id}
               type="button"
-              onClick={() => presetDialog.current?.showModal()}
-            >
-              Start design
-            </button>
-            <button
-              className="quiet-action"
-              type="button"
-              disabled={!storageReady}
-              onClick={() => setBlueprintView({ kind: 'share' })}
-            >
-              Share
-            </button>
-            <button
-              className="quiet-action"
-              type="button"
-              disabled={!history.past.length}
-              onClick={() => dispatch({ type: 'undo' })}
-            >
-              Undo
-            </button>
-            <button
-              className="quiet-action"
-              type="button"
-              disabled={!history.future.length}
-              onClick={() => dispatch({ type: 'redo' })}
-            >
-              Redo
-            </button>
-            <button
-              ref={committeeButton}
-              className="quiet-action"
-              type="button"
+              aria-pressed={market === item.id}
+              disabled={loadingPool}
               onClick={() =>
-                committeeOpen ? closeCommittee() : openCommittee()
+                void switchContext({
+                  market: item.id,
+                  invert: item.id === market ? invert : false,
+                  address:
+                    item.id === 'sepolia' || item.id === 'hedera'
+                      ? address || undefined
+                      : undefined,
+                })
               }
             >
-              {committeeOpen ? 'Back to design' : 'Convene Committee'}
+              {item.label}
             </button>
-            {agent.enabled && (
-              <button
-                type="button"
-                className="quiet-action"
-                onClick={() => setAgentMode('activity')}
+          ))}
+        </div>
+
+        <div className="header-actions">
+          <details className="context-control" ref={contextDetailsRef}>
+            <summary className="quiet-action">Pool context</summary>
+            <div className="context-popover">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void switchContext({
+                    market: contextMarket,
+                    invert: contextInvert,
+                    address:
+                      contextMarket === 'sepolia' || contextMarket === 'hedera'
+                        ? address.trim() || undefined
+                        : undefined,
+                  })
+                }}
               >
-                Hedera activity
-              </button>
-            )}
-          </div>
-          <details className="context-control">
-            <summary>Pool context</summary>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                void openContext()
-              }}
-            >
-              <fieldset disabled={loadingPool || !storageReady}>
                 <label className="field">
                   <span>Study pool</span>
                   <select
-                    value={market}
+                    aria-label="Study pool"
+                    value={contextMarket}
                     onChange={(event) => {
-                      const selection = event.currentTarget.value
-                      if (
-                        selection === 'example' ||
-                        selection === 'concavity' ||
-                        selection === 'sepolia' ||
-                        selection === 'hedera'
-                      )
-                        setMarket(selection)
+                      const next = event.currentTarget
+                        .value as Snapshot['market']
+                      setContextMarket(next)
                     }}
                   >
-                    <option value="example">Example</option>
-                    <option value="concavity">Concavity example</option>
                     <option value="sepolia">
-                      Sepolia · Uniswap v4 · WETH / USDC
+                      Ethereum Sepolia · Uniswap v4
                     </option>
                     <option value="hedera">
-                      Hedera Testnet · SaucerSwap V2 · WHBAR / SAUCE
+                      Hedera Testnet · SaucerSwap V2
                     </option>
+                    <option value="example">Local draft · TOKEN / USDC</option>
+                    <option value="concavity">Concavity study</option>
                   </select>
                 </label>
-                {live && (
+
+                {(contextMarket === 'sepolia' ||
+                  contextMarket === 'hedera') && (
                   <>
-                    {market === 'sepolia' && (
-                      <button
-                        type="button"
-                        className="quiet-action"
-                        onClick={() => void connectWallet()}
-                      >
-                        {walletBasis
-                          ? 'Use connected wallet'
-                          : 'Connect wallet'}
-                      </button>
-                    )}
-                    {market === 'hedera' && agent.enabled && (
-                      <button
-                        type="button"
-                        className="quiet-action"
-                        onClick={() => {
-                          const operator = agent.session?.info.address
-                          if (!operator) setAgentMode('activity')
-                          else {
-                            setAddress(operator)
-                            void openContext(operator)
-                          }
-                        }}
-                      >
-                        {agent.session
-                          ? 'Use Hedera operator account'
-                          : 'Connect Hedera operator'}
-                      </button>
-                    )}
+                    <div className="toolbar-buttons">
+                      {contextMarket === 'sepolia' && (
+                        <button
+                          type="button"
+                          className="quiet-action"
+                          onClick={() => {
+                            void wallet.connect().then((connected) => {
+                              if (connected) {
+                                setAddress(connected)
+                                void switchContext({
+                                  market: 'sepolia',
+                                  invert: contextInvert,
+                                  address: connected,
+                                })
+                              }
+                            })
+                          }}
+                        >
+                          Connect wallet
+                        </button>
+                      )}
+                      {contextMarket === 'hedera' &&
+                        agent.enabled &&
+                        agent.session && (
+                          <button
+                            type="button"
+                            className="quiet-action"
+                            onClick={() => {
+                              const acct = agent.session?.info.address
+                              if (!acct) return
+                              setAddress(acct)
+                              void switchContext(
+                                {
+                                  market: 'hedera',
+                                  invert: contextInvert,
+                                  address: acct,
+                                },
+                                true,
+                                false,
+                              )
+                            }}
+                          >
+                            Use Hedera operator account
+                          </button>
+                        )}
+                    </div>
+                    {agent.session?.info &&
+                      contextMarket === 'hedera' &&
+                      address.toLowerCase() ===
+                        agent.session.info.address.toLowerCase() && (
+                        <p className="field-note">
+                          Connected Hedera operator (
+                          {agent.session.info.account})
+                        </p>
+                      )}
                     <label className="field">
                       <span>EVM account address (optional)</span>
                       <input
                         value={address}
+                        placeholder="0x..."
+                        autoComplete="off"
                         onChange={(event) =>
                           setAddress(event.currentTarget.value)
                         }
-                        autoComplete="off"
-                        placeholder="0x…"
                       />
                     </label>
                     <label className="pin-label">
                       <input
                         type="checkbox"
-                        checked={invert}
+                        checked={contextInvert}
                         onChange={(event) =>
-                          setInvert(event.currentTarget.checked)
+                          setContextInvert(event.currentTarget.checked)
                         }
-                      />{' '}
+                      />
                       Reverse base and quote
                     </label>
                   </>
                 )}
-                <p>
-                  {changesContext
-                    ? history.present.units
-                      ? 'Review the blueprint translation for this context.'
-                      : recovery
-                        ? 'Open the saved context to restore your study.'
-                        : 'Opening this context starts a new study.'
-                    : basis.reference}
-                </p>
-                <button type="submit" className="quiet-action">
-                  {!changesContext && live
-                    ? 'Refresh pool data'
-                    : 'Open context'}
-                </button>
-              </fieldset>
-              <p aria-live="polite">
-                {loadingPool
-                  ? 'Reading pool data'
-                  : poolMessage || (market === 'sepolia' ? wallet.message : '')}
-              </p>
-            </form>
-          </details>
-        </div>
-        <WalletExecution
-          account={wallet.identity?.account}
-          chain={wallet.identity?.chain}
-          design={
-            walletBasis && walletCandidate?.positions.length
-              ? { basis, plan: walletCandidate, study, name }
-              : undefined
-          }
-        />
-        {agent.enabled && (
-          <AgentSheet
-            agent={agent}
-            mode={agentMode}
-            close={() => setAgentMode(undefined)}
-            basis={basis}
-            plan={plan}
-            reserve={study.reserve}
-            canAuthorize={canAuthorize}
-            authorize={(envelope, code) => {
-              if (submission.success && canAuthorize)
-                void committee.convene(submission.data, { envelope, code })
-            }}
-          />
-        )}
-        <dialog
-          ref={presetDialog}
-          className="preset-dialog"
-          aria-labelledby="template-title"
-          onClose={() => {
-            if (!committeeOpen && !blueprintView) startDesign.current?.focus()
-          }}
-        >
-          <div className="inline-controls">
-            <h2 id="template-title">Start design</h2>
-            <button
-              className="quiet-action"
-              type="button"
-              onClick={() => presetDialog.current?.close()}
-            >
-              Close
-            </button>
-          </div>
-          {history.past.length > 0 && (
-            <p>
-              A template replaces the current design. Undo to restore your
-              edits.
-            </p>
-          )}
-          <div className="preset-list">
-            {templates.map((template, index) => (
-              <article key={template.name}>
-                <h3>{template.name}</h3>
-                <svg
-                  className="template-preview"
-                  viewBox="0 0 108 48"
-                  role="img"
-                  aria-label="Illustrative target"
-                >
-                  <path className="plot-axis" d="M 5 4 V 43 H 104" />
-                  <polyline className="hold-line" points="5,40 101,5" />
-                  <polyline
-                    className="compiled-line"
-                    points={templatePreview(index)}
-                  />
-                  {index === 0 && (
-                    <path className="range-area" d="M 12 41 V 35 H 95 V 41 Z" />
-                  )}
-                  {index === 2 && (
-                    <path
-                      className="anchor-point"
-                      d="M 5 39 H 101 V 43 H 5 Z"
-                    />
-                  )}
-                </svg>
-                <p>{template.description}</p>
-                <button
-                  className="quiet-action"
-                  type="button"
-                  aria-label={`Use ${template.name} template`}
-                  onClick={() => useTemplate(template.name)}
-                >
-                  Use template
-                </button>
-              </article>
-            ))}
-          </div>
-          <button
-            className="quiet-action"
-            type="button"
-            onClick={() => useTemplate('Manual study')}
-          >
-            Start blank
-          </button>
-          <button
-            className="quiet-action"
-            type="button"
-            onClick={openCommittee}
-          >
-            Describe mandate
-          </button>
-          <button
-            className="quiet-action"
-            type="button"
-            disabled={!storageReady}
-            onClick={() => importInput.current?.click()}
-          >
-            Import blueprint
-          </button>
-          <input
-            ref={importInput}
-            type="file"
-            accept=".contour,application/json"
-            aria-label="Blueprint file"
-            hidden
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0]
-              event.currentTarget.value = ''
-              if (file) void importFile(file)
-            }}
-          />
-          {importMessage && <p role="status">{importMessage}</p>}
-        </dialog>
-        {storageReady && blueprintView && (
-          <BlueprintSheet
-            key={
-              blueprintView.kind === 'share'
-                ? 'share'
-                : JSON.stringify(blueprintView.design) +
-                  (blueprintView.next?.id ?? '')
-            }
-            view={blueprintView}
-            basis={basis}
-            design={history.present}
-            selection={selectedPoint?.id}
-            onClose={closeBlueprint}
-            onOpen={openBlueprint}
-          />
-        )}
-        {committeeOpen && (
-          <fieldset className="committee-tabs toolbar-buttons">
-            <legend className="sr-only">Committee view</legend>
-            {(['design', 'compare'] as const).map((view) => (
-              <label key={view} className="quiet-action">
-                <input
-                  type="radio"
-                  name="committee-view"
-                  value={view}
-                  checked={committeeTab === view}
-                  onChange={() => setCommitteeTab(view)}
-                />
-                {view === 'design' ? 'Design' : 'Compare'}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <div
-          className="studio-grid"
-          data-committee={committeeOpen ? committeeTab : undefined}
-        >
-          <section
-            aria-label="Study canvas"
-            className="min-w-0 committee-canvas"
-          >
-            <Plots
-              basis={basis}
-              study={study}
-              plan={overlays[0]?.plan ?? visiblePlan}
-              overlays={overlays}
-              stale={!overlays.length && !plan && Boolean(visiblePlan)}
-              wall={wall}
-              selected={selectedPoint?.id ?? ''}
-              cursor={cursor}
-              onDrag={(id, target) => editPoint(id, { target }, id + '-drag')}
-              onDragState={(active) => {
-                setDragging(active)
-                if (!active) dispatch({ type: 'endEdit' })
-              }}
-              onSelect={setSelected}
-              onScrub={scrub}
-            />
-            {wall && (
-              <section className="wall-notice" aria-label="The Wall">
-                <h2>The Wall</h2>
-                <p>
-                  {wall.rule} sets a {wall.side} of{' '}
-                  <strong>
-                    {measure.format(wall.limit)} {quote}
-                  </strong>{' '}
-                  at price {measure.format(wall.price)}. Attempted{' '}
-                  {measure.format(wall.attempted)} {quote} ·{' '}
-                  {measure.format(Math.abs(wall.attempted - wall.limit))}{' '}
-                  {quote} {wall.side === 'maximum' ? 'above' : 'below'} the
-                  limit.
-                </p>
-                {wall.guides.length > 0 && (
-                  <p>
-                    Reference checkpoints at{' '}
-                    {wall.guides
-                      .map((p) => measure.format(p.price))
-                      .join(' and ')}
-                    .
-                  </p>
-                )}
+
                 <div className="toolbar-buttons">
                   <button
-                    type="button"
-                    className="quiet-action"
-                    onClick={() => {
-                      editPoint(wall.id, {
-                        target: editable(Math.max(0, wall.limit)),
-                      })
-                      setSelected(wall.id)
-                    }}
+                    type="submit"
+                    className="quiet-action primary-action"
+                    disabled={loadingPool}
                   >
-                    Use limit
+                    {loadingPool ? 'Loading...' : 'Open context'}
                   </button>
-                  {wall.guides.some((guide) => guide.price !== basis.spot) && (
-                    <button
-                      type="button"
-                      className="quiet-action"
-                      onClick={() => {
-                        const pin = study.checkpoints.find((p) =>
-                          wall.guides.some((guide) => guide.price === p.price),
-                        )
-                        if (pin) {
-                          setSelected(pin.id)
-                          requestAnimationFrame(() =>
-                            document
-                              .querySelector<HTMLInputElement>(
-                                '.point-editor input[type="checkbox"]',
-                              )
-                              ?.focus(),
-                          )
-                        }
-                      }}
-                    >
-                      Edit pinned checkpoints
-                    </button>
-                  )}
                 </div>
-              </section>
-            )}
-            {overlays[0] ? (
-              <Inventory
-                basis={basis}
-                plan={overlays[0].plan}
-                cursor={cursor}
+              </form>
+              {wallet.message && (
+                <p className="field-error" role="status">
+                  {wallet.message}
+                </p>
+              )}
+              {poolMessage && (
+                <p className="field-error" role="status">
+                  {poolMessage}
+                </p>
+              )}
+              <dl className="pool-metadata">
+                <div>
+                  <dt>Reference</dt>
+                  <dd>{basis.reference}</dd>
+                </div>
+                <div>
+                  <dt>Spot</dt>
+                  <dd>
+                    {measure.format(basis.spot)} {basis.quote.symbol} per{' '}
+                    {basis.base.symbol}
+                  </dd>
+                </div>
+                {basis.feePpm !== null && (
+                  <div>
+                    <dt>Fee / spacing</dt>
+                    <dd>
+                      {basis.feePpm / 10000}% · {basis.tickSpacing}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          </details>
+
+          <button
+            type="button"
+            className="quiet-action icon-action"
+            onClick={() => setBlueprintView({ kind: 'share' })}
+          >
+            <ShareIcon size={14} />
+            Share
+          </button>
+
+          <a className="quiet-action" href="/evidence/index.html">
+            Evidence
+          </a>
+
+          <button
+            type="button"
+            className="theme icon-action"
+            aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          >
+            {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
+          </button>
+        </div>
+      </header>
+
+      <div className="instrument-toolbar">
+        <div className="toolbar-buttons">
+          <button
+            type="button"
+            className="quiet-action primary-action icon-action"
+            onClick={() => setPresetOpen(true)}
+          >
+            <LayersIcon size={14} />
+            Start design
+          </button>
+
+          <button
+            type="button"
+            className="quiet-action icon-action"
+            aria-pressed={addMode}
+            onClick={() => setAddMode((v) => !v)}
+          >
+            <PlusIcon size={14} />
+            Add point
+          </button>
+
+          <button
+            type="button"
+            className="quiet-action icon-action"
+            disabled={history.past.length === 0}
+            aria-label="Undo"
+            onClick={() => dispatch({ type: 'undo' })}
+          >
+            <UndoIcon size={14} />
+            Undo
+          </button>
+
+          <button
+            type="button"
+            className="quiet-action icon-action"
+            disabled={history.future.length === 0}
+            aria-label="Redo"
+            onClick={() => dispatch({ type: 'redo' })}
+          >
+            <RedoIcon size={14} />
+            Redo
+          </button>
+        </div>
+
+        <Resolution
+          inline
+          result={compilation.active?.result}
+          ceiling={study.ceiling}
+          change={(ceiling) =>
+            editStudy((current) => ({ ...current, ceiling }))
+          }
+        />
+
+        <div className="toolbar-buttons">
+          <button
+            type="button"
+            className="quiet-action icon-action"
+            aria-pressed={committeeOpen}
+            onClick={() => {
+              setCommitteeOpen((open) => {
+                if (!open) setCommitteeView('compare')
+                return !open
+              })
+              setActiveRecordedId(undefined)
+            }}
+          >
+            <CommitteeIcon size={14} />
+            {committeeOpen ? 'Back to design' : 'Convene Committee'}
+          </button>
+
+          {agent.enabled && (
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => setAgentMode('activity')}
+            >
+              Hedera activity
+            </button>
+          )}
+        </div>
+      </div>
+
+      {(bootingLive ||
+        (basis.market === 'sepolia' && basis.liveQuote) ||
+        snapshotExpired ||
+        recovery ||
+        storageMessage ||
+        importMessage) && (
+        <div className="status-strip">
+          {bootingLive && (
+            <p className="quoter-banner">
+              <strong>Uniswap v4</strong> · Reading Ethereum Sepolia pool state
+              and on-chain Quoter…
+            </p>
+          )}
+          {!bootingLive && basis.market === 'sepolia' && basis.liveQuote && (
+            <p className="quoter-banner">
+              <strong>Uniswap v4 Quoter</strong> · On-chain{' '}
+              {measure.format(
+                Number(
+                  formatUnits(
+                    BigInt(basis.liveQuote.inputRaw),
+                    basis.liveQuote.inputDecimals,
+                  ),
+                ),
+              )}{' '}
+              {basis.liveQuote.inputSymbol} {'-> '}
+              {measure.format(
+                Number(
+                  formatUnits(
+                    BigInt(basis.liveQuote.outputRaw),
+                    basis.liveQuote.outputDecimals,
+                  ),
+                ),
+              )}{' '}
+              {basis.liveQuote.outputSymbol}
+              <span>
+                · Spot {measure.format(basis.spot)} {basis.quote.symbol}/
+                {basis.base.symbol} · Fee{' '}
+                {basis.feePpm ? basis.feePpm / 10000 : 0.3}%
+              </span>
+            </p>
+          )}
+          {snapshotExpired && (
+            <div className="stale-banner" role="status">
+              <span>Pool snapshot older than 5 min.</span>
+              <button
+                type="button"
+                className="quiet-action icon-action"
+                onClick={() => void switchContext(choiceFor(basis), false)}
+              >
+                <RefreshIcon size={13} />
+                Refresh pool data
+              </button>
+            </div>
+          )}
+          {recovery && (
+            <div className="stale-banner" role="status">
+              <span>Saved local study available.</span>
+              <div className="toolbar-buttons">
+                <button
+                  type="button"
+                  className="quiet-action primary-action"
+                  onClick={() => {
+                    dispatch({ type: 'restore', history: recovery.history })
+                    setSelected(recovery.selected)
+                    setRecovery(undefined)
+                  }}
+                >
+                  Restore study
+                </button>
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={() => setRecovery(undefined)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+          {(storageMessage || (!presetOpen && importMessage)) && (
+            <p className="field-error" role="status">
+              {(!presetOpen && importMessage) || storageMessage}
+            </p>
+          )}
+        </div>
+      )}
+
+      {committeeOpen && (
+        <fieldset className="committee-tabs toolbar-buttons">
+          <legend className="sr-only">Committee view</legend>
+          {(['compare', 'design'] as const).map((view) => (
+            <label key={view} className="quiet-action">
+              <input
+                type="radio"
+                name="committee-view"
+                value={view}
+                checked={committeeView === view}
+                onChange={() => setCommitteeView(view)}
               />
-            ) : plan ? (
+              <span>{view === 'compare' ? 'Compare' : 'Design'}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <main className="workspace">
+        <div
+          className={`studio-grid${committeeOpen ? ' committee-mode' : ''}`}
+          data-mobile-view={committeeView}
+        >
+          <section className="min-w-0 studio-canvas">
+            <Plots
+              basis={visibleBasis}
+              study={visibleStudy}
+              plan={canvasPlan}
+              overlays={committeeOverlays}
+              stale={visibleStale || stale}
+              wall={activeRecorded ? undefined : wall}
+              problem={activeRecorded ? undefined : activeFailure}
+              selected={selected}
+              cursor={cursor}
+              addMode={addMode && !committeeOpen}
+              highlightedRange={highlightedRange}
+              onHighlightRange={setHighlightedRange}
+              onDrag={(id, target) => {
+                editStudy(
+                  (current) => ({
+                    ...current,
+                    checkpoints: current.checkpoints.map((p) =>
+                      p.id === id ? { ...p, target } : p,
+                    ),
+                  }),
+                  id + '-drag',
+                )
+              }}
+              onDragState={(nextDragging) => {
+                setDragging(nextDragging)
+                if (!nextDragging) endEdit()
+              }}
+              onSelect={(id) => {
+                setSelected(id)
+              }}
+              onScrub={(price) => setCursor(price)}
+              onAddAt={(price, target) => addCheckpoint(price, target)}
+              onUseWallLimit={useWallLimit}
+              onEditWallPins={() => {
+                const pinned = study.checkpoints.find((p) => p.pinned)
+                if (pinned) setSelected(pinned.id)
+              }}
+              onApplyRecovery={applyRecovery}
+            />
+
+            {canvasPlan ? (
               <>
-                <Inventory basis={basis} plan={plan} cursor={cursor} />
-                {compilation.active?.result && (
+                <Inventory
+                  basis={visibleBasis}
+                  plan={canvasPlan}
+                  cursor={cursor}
+                />
+                {!activeRecorded && compilation.active?.result && (
                   <PlanDetails
-                    basis={basis}
-                    plan={plan}
-                    previous={before}
+                    basis={visibleBasis}
+                    plan={canvasPlan}
+                    previous={previousPlan}
                     result={compilation.active.result}
                   />
                 )}
               </>
             ) : (
               <p className="inventory empty-inventory">
-                Modeled inventory appears after the current design compiles.
+                Compile a feasible study to inspect inventory distribution and
+                exact token commitments.
               </p>
             )}
           </section>
+
           {committeeOpen ? (
             <aside
               className="inspector committee-inspector"
-              aria-labelledby="committee-heading"
+              aria-label="Liquidity Committee"
             >
               <div className="inspector-heading">
-                <h2 id="committee-heading">Liquidity Committee</h2>
+                <div>
+                  <h2>Liquidity Committee</h2>
+                  <p>Independent CFO and Market Maker proposals</p>
+                </div>
               </div>
-              <form
-                className="form-section"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void committee.interpret(
-                    description,
-                    basis.id,
-                    history.revision,
-                  )
-                }}
-              >
-                <label className="field">
-                  <span>Describe mandate</span>
-                  <textarea
-                    ref={descriptionField}
-                    value={description}
-                    maxLength={1200}
-                    rows={3}
-                    onChange={(event) =>
-                      setDescription(event.currentTarget.value)
-                    }
-                  />
-                </label>
-                {committee.availability?.accessCode && (
-                  <label className="field">
-                    <span>Committee access code</span>
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      value={committee.code}
-                      onChange={(event) =>
-                        committee.setCode(event.currentTarget.value)
-                      }
-                    />
-                  </label>
-                )}
-                <button
-                  type="submit"
-                  className="quiet-action"
-                  disabled={
-                    !committee.availability?.enabled ||
-                    Boolean(committee.task) ||
-                    run?.status === 'running' ||
-                    expired ||
-                    description.trim().length < 8
-                  }
+
+              {recordedSessions.length > 0 && (
+                <section
+                  className="form-section recorded-switcher"
+                  aria-label="Recorded verification sessions"
                 >
-                  {committee.task === 'parse' ? 'Interpreting…' : 'Interpret'}
-                </button>
-                {committee.availability?.enabled === false && (
-                  <p>Committee unavailable. Continue with the manual design.</p>
-                )}
-              </form>
-              {draft && (
-                <MandateDraft
-                  draft={draft}
-                  basis={basis}
-                  apply={applyDraft}
-                  dismiss={() => committee.setDraft(undefined)}
-                />
-              )}
-              <div ref={preferencesForm}>
-                <MandatePreferences
-                  preferences={preferences}
-                  quote={quote}
-                  change={setPreferences}
-                />
-              </div>
-              <section className="form-section committee-brief">
-                <h3>Confirm mandate</h3>
-                <p>
-                  {study.reserve} {quote} required reserve · {study.ceiling}{' '}
-                  positions maximum
-                </p>
-                <p>{depthLabel(study.depth, basis)}</p>
-                <details>
-                  <summary>Checkpoints and balances</summary>
-                  <p>
-                    {measure.format(tokenAmount(basis.base))}{' '}
-                    {basis.base.symbol} ·{' '}
-                    {measure.format(tokenAmount(basis.quote))} {quote}
-                  </p>
-                  <ul>
-                    {study.checkpoints.map((point) => (
-                      <li key={point.id}>
-                        {point.target} {quote} at {measure.format(point.price)}{' '}
-                        ·{' '}
-                        {point.pinned
-                          ? `Required ± ${point.tolerance} ${quote}`
-                          : 'Soft target'}
-                      </li>
+                  <h3>Recorded sessions</h3>
+                  <div className="recorded-chips">
+                    {recordedSessions.map((session) => (
+                      <button
+                        key={session.id}
+                        type="button"
+                        className="quiet-action"
+                        aria-pressed={activeRecordedId === session.id}
+                        onClick={() => {
+                          setActiveRecordedId(session.id)
+                          const def =
+                            session.run.decision &&
+                            'planId' in session.run.decision
+                              ? session.run.decision.planId
+                              : session.run.plans[0]?.planId
+                          setRecordedPlanId(def)
+                          setRecordedCompareId(undefined)
+                          setCursor(session.basis.spot)
+                        }}
+                      >
+                        {session.title}
+                      </button>
                     ))}
-                  </ul>
-                </details>
-                <div className="toolbar-buttons">
-                  <button
-                    type="button"
-                    className="quiet-action primary-action"
-                    disabled={
-                      !submission.success ||
-                      expired ||
-                      !committee.availability?.enabled ||
-                      Boolean(committee.task) ||
-                      run?.status === 'running' ||
-                      Boolean(draft)
-                    }
-                    onClick={() => {
-                      if (submission.success)
-                        void committee.convene(submission.data)
+                  </div>
+                  {activeRecorded && (
+                    <div className="recorded-banner" role="status">
+                      <p>
+                        <strong>{activeRecorded.badge}</strong> ·{' '}
+                        {activeRecorded.summary}
+                      </p>
+                      <div className="toolbar-buttons">
+                        <button
+                          type="button"
+                          className="quiet-action"
+                          onClick={() => {
+                            setActiveRecordedId(undefined)
+                            setCursor(basis.spot)
+                          }}
+                        >
+                          Return to active study
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {!activeRecorded && (
+                <section className="form-section committee-brief">
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault()
+                      if (!description.trim()) return
+                      void committee.interpret(
+                        description,
+                        basis.id,
+                        history.revision,
+                      )
                     }}
                   >
-                    {committee.task === 'convene'
-                      ? 'Convening…'
-                      : 'Confirm and convene'}
-                  </button>
-                  {agentBasis && (
-                    <button
-                      type="button"
-                      className="quiet-action"
-                      disabled={!canAuthorize}
-                      onClick={() => setAgentMode('authorize')}
-                    >
-                      Authorize agent execution
-                    </button>
+                    <label className="field">
+                      <span>Describe mandate</span>
+                      <textarea
+                        name="mandateDescription"
+                        rows={3}
+                        placeholder="Describe reserve minimum, target shape, max positions, or priority..."
+                        value={description}
+                        onChange={(event) =>
+                          setDescription(event.currentTarget.value)
+                        }
+                      />
+                    </label>
+                    <div className="prompt-chips">
+                      {SAMPLE_PROMPTS.map((sample, idx) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          className="prompt-chip"
+                          onClick={() => setDescription(sample)}
+                        >
+                          Prompt {idx + 1}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="toolbar-buttons">
+                      <button
+                        type="submit"
+                        className="quiet-action"
+                        disabled={
+                          !description.trim() || Boolean(committee.task)
+                        }
+                      >
+                        {committee.task === 'parse'
+                          ? 'Interpreting...'
+                          : 'Interpret'}
+                      </button>
+                    </div>
+                  </form>
+
+                  {committee.draft &&
+                    committee.draft.snapshotId === basis.id &&
+                    committee.draft.revision === history.revision && (
+                      <MandateDraft
+                        draft={committee.draft.value}
+                        basis={basis}
+                        apply={() => applyInferredDraft(false)}
+                        dismiss={() => committee.setDraft(undefined)}
+                      />
+                    )}
+
+                  <MandatePreferences
+                    preferences={design.preferences}
+                    quote={basis.quote.symbol}
+                    change={(preferences) => {
+                      userTouchedRef.current = true
+                      dispatch({
+                        type: 'edit',
+                        change: (current) => ({ ...current, preferences }),
+                      })
+                    }}
+                  />
+
+                  {committee.availability?.accessCode && (
+                    <label className="field">
+                      <span>Committee access code</span>
+                      <input
+                        type="password"
+                        value={committee.code}
+                        onChange={(event) =>
+                          committee.setCode(event.currentTarget.value)
+                        }
+                      />
+                    </label>
                   )}
 
-                  <button
-                    type="button"
-                    className="quiet-action"
-                    onClick={() => closeCommittee('checkpoints')}
-                  >
-                    Edit mandate
-                  </button>
-                </div>
-                {!submission.success && (
-                  <p>{submission.error.issues[0]?.message}</p>
-                )}
-                {committee.message && <p role="status">{committee.message}</p>}
-                {committee.pollingPaused && (
-                  <div role="status">
-                    <p>{committee.pollingPaused}</p>
+                  <div className="toolbar-buttons">
                     <button
                       type="button"
-                      className="quiet-action"
-                      onClick={committee.retryPolling}
+                      className="quiet-action primary-action"
+                      disabled={!canConvene}
+                      onClick={() => conveneCommittee()}
                     >
-                      Retry updates
+                      {committee.task === 'convene'
+                        ? 'Convening...'
+                        : 'Confirm and convene'}
                     </button>
+
+                    {agent.enabled && basis.market === 'hedera' && (
+                      <button
+                        type="button"
+                        className="quiet-action"
+                        disabled={!canConvene}
+                        onClick={() => setAgentMode('authorize')}
+                      >
+                        Authorize agent execution
+                      </button>
+                    )}
                   </div>
-                )}
-              </section>
-              {run && (
+
+                  {committee.message && (
+                    <p className="field-error" role="status">
+                      {committee.message}
+                    </p>
+                  )}
+                  {committee.pollingPaused && (
+                    <div className="toolbar-buttons" role="status">
+                      <span>{committee.pollingPaused}</span>
+                      <button
+                        type="button"
+                        className="quiet-action"
+                        onClick={committee.retryPolling}
+                      >
+                        Resume polling
+                      </button>
+                    </div>
+                  )}
+                  {clarifyHint && (
+                    <p className="field-note" role="status">
+                      {clarifyHint}
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {visibleRun && (
                 <CommitteeResults
-                  run={run}
-                  stale={staleRun}
-                  walletReview={walletBasis}
-                  active={activeId}
-                  comparison={comparisonId}
-                  select={(planId) => setViewPlan({ runId: run.id, planId })}
-                  compare={(planId) =>
-                    setComparePlan(
-                      planId ? { runId: run.id, planId } : undefined,
-                    )
+                  run={visibleRun}
+                  stale={visibleStale}
+                  active={activeCommitteePlanId}
+                  comparison={activeCommitteeCompareId}
+                  select={(id) =>
+                    activeRecorded ? setRecordedPlanId(id) : setSelectedPlan(id)
+                  }
+                  compare={(id) =>
+                    activeRecorded
+                      ? setRecordedCompareId(id)
+                      : setComparedPlan(id)
                   }
                   clarify={(field) => {
-                    if (field === 'priority' || field === 'payoffLatitude')
-                      preferencesForm.current
-                        ?.querySelector<HTMLElement>(
-                          field === 'priority' ? 'select' : 'input',
-                        )
-                        ?.focus()
-                    else closeCommittee(field)
+                    setClarifyHint(
+                      `Update ${field} in Design mode before reconvening.`,
+                    )
+                  }}
+                  walletReview={Boolean(executableDesign)}
+                  hederaReceipt={activeRecorded?.hederaReceipt}
+                  onApplyPlan={() => {
+                    if (activeRecorded) {
+                      applyFreshSnapshot(activeRecorded.basis, false)
+                      dispatch({
+                        type: 'reset',
+                        design: {
+                          name: 'Manual study',
+                          study: activeRecorded.run.request.design,
+                          preferences: activeRecorded.run.request.preferences,
+                        },
+                      })
+                      setActiveRecordedId(undefined)
+                      setCommitteeOpen(false)
+                      return
+                    }
+                    if (!visibleRun) return
+                    dispatch({
+                      type: 'edit',
+                      change: (current) => ({
+                        ...current,
+                        study: visibleRun.request.design,
+                      }),
+                    })
+                    setCommitteeOpen(false)
                   }}
                 />
               )}
@@ -1350,109 +1605,380 @@ export function Studio() {
           ) : (
             <aside className="inspector" aria-labelledby="mandate-heading">
               <div className="inspector-heading">
-                <h2 id="mandate-heading">Mandate</h2>
-                <span>
-                  {basis.account ? 'Account balances' : 'Example balances'}
-                </span>
-              </div>
-              <dl className="balances">
                 <div>
-                  <dt>Starting base</dt>
-                  <dd>
-                    {measure.format(tokenAmount(basis.base))}{' '}
-                    {basis.base.symbol}
-                  </dd>
+                  <h2 id="mandate-heading">Mandate</h2>
+                  <p>
+                    {basis.balances === 'account'
+                      ? 'Account balances'
+                      : basis.reference}
+                  </p>
                 </div>
-                <div>
-                  <dt>Starting quote</dt>
-                  <dd>
-                    {measure.format(tokenAmount(basis.quote))} {quote}
-                  </dd>
-                </div>
-                {basis.gas && (
+                <dl className="balances">
                   <div>
-                    <dt>Native gas balance</dt>
-                    <dd>
-                      {measure.format(Number(basis.gas.amount))}{' '}
-                      {basis.gas.symbol}
-                    </dd>
+                    <dt>{basis.base.symbol}</dt>
+                    <dd>{measure.format(tokenAmount(basis.base))}</dd>
                   </div>
-                )}
-              </dl>
-              <div className="form-section" id="studio-reserve">
-                <AmountField
-                  label="Quote reserve minimum"
-                  value={study.reserve}
-                  unit={quote}
-                  onChange={(reserve) =>
-                    edit((current) => ({ ...current, reserve }), 'reserve')
-                  }
-                  onBlur={() => dispatch({ type: 'endEdit' })}
-                />
+                  <div>
+                    <dt>{basis.quote.symbol}</dt>
+                    <dd>{measure.format(tokenAmount(basis.quote))}</dd>
+                  </div>
+                </dl>
               </div>
+
+              <ReserveControl
+                basis={basis}
+                value={study.reserve}
+                onChange={(reserve) =>
+                  editStudy((current) => ({ ...current, reserve }), 'reserve')
+                }
+                onEndEdit={endEdit}
+              />
+
               <Checkpoints
                 basis={basis}
                 points={study.checkpoints}
-                plan={plan}
-                selected={selectedPoint?.id ?? ''}
+                plan={displayedPlan}
+                selected={selected}
                 select={setSelected}
-                edit={editPoint}
-                add={addPoint}
-                remove={(pointId) => {
-                  edit((current) => ({
-                    ...current,
-                    checkpoints: current.checkpoints.filter(
-                      ({ id }) => id !== pointId,
-                    ),
-                  }))
-                  requestAnimationFrame(() =>
-                    document
-                      .querySelector<HTMLButtonElement>('.point-select')
-                      ?.focus(),
-                  )
-                }}
-                endEdit={() => dispatch({ type: 'endEdit' })}
-              />
-              <div id="studio-depth">
-                <Capacity
-                  basis={basis}
-                  depth={study.depth}
-                  change={(depth, key) =>
-                    edit((current) => ({ ...current, depth }), key)
-                  }
-                  endEdit={() => dispatch({ type: 'endEdit' })}
-                />
-              </div>
-              <Resolution
-                result={compilation.active?.result}
-                ceiling={study.ceiling}
-                change={(ceiling) =>
-                  edit((current) =>
-                    current.ceiling === ceiling
-                      ? current
-                      : { ...current, ceiling },
+                edit={(id, change, key) =>
+                  editStudy(
+                    (current) => ({
+                      ...current,
+                      checkpoints: current.checkpoints.map((p) =>
+                        p.id === id ? { ...p, ...change } : p,
+                      ),
+                    }),
+                    key,
                   )
                 }
+                add={() => addCheckpoint()}
+                remove={removeCheckpoint}
+                endEdit={endEdit}
               />
-              <CompileStatus
-                active={problem}
-                plan={plan}
-                ceiling={study.ceiling}
-                validation={compilation.validation}
-                retry={() => dispatch({ type: 'retry' })}
-                pause={dragging}
+
+              <Capacity
+                basis={basis}
+                depth={study.depth}
+                change={(depth) =>
+                  editStudy((current) => ({ ...current, depth }))
+                }
+                endEdit={endEdit}
               />
-              {preferences.unresolved.length > 0 && (
-                <MandatePreferences
-                  preferences={preferences}
-                  quote={quote}
-                  change={setPreferences}
-                />
-              )}
             </aside>
           )}
         </div>
       </main>
-    </>
+
+      <footer className="decision-bar" aria-label="Compilation and execution">
+        <div className="decision-metrics">
+          <div>
+            <span>Free {basis.quote.symbol}</span>
+            <strong>
+              {activePlan ? measure.format(activePlan.freeQuote) : '—'}
+            </strong>
+          </div>
+          <div>
+            <span>Max error</span>
+            <strong>
+              {activePlan
+                ? `${measure.format(activePlan.maxError)} ${basis.quote.symbol}`
+                : '—'}
+            </strong>
+          </div>
+          <div>
+            <span>{tradeMetric ? 'Terminal move' : 'Spot depth'}</span>
+            <strong>
+              {activePlan
+                ? tradeMetric
+                  ? tradeMetric.holdMove !== null &&
+                    tradeMetric.holdMove !== undefined
+                    ? `${measure.format(tradeMetric.holdMove)}% -> ${measure.format(tradeMetric.move)}%`
+                    : `${measure.format(tradeMetric.move)}%`
+                  : measure.format(marketMetric(activePlan, basis.spot))
+                : '—'}
+            </strong>
+          </div>
+        </div>
+
+        <CompileStatus
+          active={activeFailure}
+          plan={activePlan}
+          ceiling={study.ceiling}
+          validation={compilation.validation}
+          retry={() => dispatch({ type: 'retry' })}
+          pause={dragging}
+        />
+
+        <div className="decision-cta">
+          <WalletExecution
+            account={walletAccount}
+            chain={walletChain}
+            design={executableDesign}
+          />
+          {!executableDesign && basis.market === 'sepolia' && (
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => {
+                void wallet.connect().then((connected) => {
+                  if (connected) {
+                    setAddress(connected)
+                    void switchContext({
+                      market: 'sepolia',
+                      invert,
+                      address: connected,
+                    })
+                  }
+                })
+              }}
+            >
+              {walletWrongNetwork
+                ? 'Switch to Sepolia'
+                : walletAccount
+                  ? 'Load account balances'
+                  : 'Connect Sepolia'}
+            </button>
+          )}
+          {basis.market === 'hedera' && !committeeOpen && (
+            <button
+              type="button"
+              className="quiet-action primary-action"
+              onClick={() => setCommitteeOpen(true)}
+            >
+              Convene for Hedera
+            </button>
+          )}
+          {activePlan &&
+            !executableDesign &&
+            !activePlan.positions.length &&
+            inventoryAt(activePlan, basis.spot).value >= 0 && (
+              <span className="hold-note">0 added ranges</span>
+            )}
+        </div>
+      </footer>
+
+      <dialog
+        ref={presetDialog}
+        className="preset-dialog"
+        aria-labelledby="start-design-title"
+        onClose={() => {
+          setPresetOpen(false)
+          setModalMandateOpen(false)
+        }}
+      >
+        <div className="inline-controls">
+          <div>
+            <h2 id="start-design-title">Start design</h2>
+            <p>Choose a payoff baseline, describe a mandate, or import.</p>
+          </div>
+          <button
+            type="button"
+            className="quiet-action"
+            onClick={() => setPresetOpen(false)}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="preset-list">
+          {templateCards.map(({ entry, svg }) => (
+            <article key={entry.name} className="preset-card">
+              <svg
+                className="template-preview"
+                viewBox="0 0 108 46"
+                aria-hidden="true"
+              >
+                <path className="plot-axis" d="M 5 4 V 43 H 104" />
+                <polyline className="hold-line" points={svg.hold} />
+                <polyline className="compiled-line" points={svg.curve} />
+                <circle
+                  className="anchor-point"
+                  cx={svg.spotX}
+                  cy={svg.spotY}
+                  r="2.4"
+                />
+              </svg>
+              <h3>{entry.name}</h3>
+              <p>{entry.description}</p>
+              <button
+                type="button"
+                className="quiet-action primary-action"
+                onClick={() => applyPreset(entry.name)}
+              >
+                Use {entry.name} template
+              </button>
+            </article>
+          ))}
+        </div>
+
+        <div className="start-secondary">
+          {importMessage && (
+            <p className="field-error" role="status">
+              {importMessage}
+            </p>
+          )}
+          <div className="toolbar-buttons">
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => setModalMandateOpen((v) => !v)}
+            >
+              Describe mandate
+            </button>
+            <button type="button" className="quiet-action" onClick={startBlank}>
+              Start blank
+            </button>
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => {
+                setPresetOpen(false)
+                void switchContext({ market: 'concavity', invert: false })
+              }}
+            >
+              Try The Wall
+            </button>
+            <label className="quiet-action file-button">
+              <span>Blueprint file</span>
+              <input
+                ref={importInput}
+                type="file"
+                accept=".contour,application/json"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0]
+                  if (!file) return
+                  void readBlueprintFile(file)
+                    .then((loaded) => {
+                      setPresetOpen(false)
+                      setImportMessage('')
+                      setBlueprintView({ kind: 'import', design: loaded })
+                    })
+                    .catch((err) => {
+                      setImportMessage(
+                        err instanceof Error
+                          ? err.message
+                          : 'Invalid blueprint file.',
+                      )
+                    })
+                  event.currentTarget.value = ''
+                }}
+              />
+            </label>
+          </div>
+
+          {modalMandateOpen && (
+            <form
+              className="modal-mandate"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!description.trim()) return
+                void committee.interpret(
+                  description,
+                  basis.id,
+                  history.revision,
+                )
+              }}
+            >
+              <label className="field">
+                <span>Describe mandate</span>
+                <textarea
+                  name="modalMandateDescription"
+                  rows={3}
+                  value={description}
+                  onChange={(event) =>
+                    setDescription(event.currentTarget.value)
+                  }
+                />
+              </label>
+              <div className="prompt-chips">
+                {SAMPLE_PROMPTS.map((sample, idx) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    className="prompt-chip"
+                    onClick={() => setDescription(sample)}
+                  >
+                    Sample {idx + 1}
+                  </button>
+                ))}
+              </div>
+              <div className="toolbar-buttons">
+                <button
+                  type="submit"
+                  className="quiet-action primary-action"
+                  disabled={!description.trim() || Boolean(committee.task)}
+                >
+                  Interpret
+                </button>
+              </div>
+              {committee.draft &&
+                committee.draft.snapshotId === basis.id &&
+                committee.draft.revision === history.revision && (
+                  <MandateDraft
+                    draft={committee.draft.value}
+                    basis={basis}
+                    apply={() => applyInferredDraft(true)}
+                    dismiss={() => committee.setDraft(undefined)}
+                  />
+                )}
+            </form>
+          )}
+        </div>
+      </dialog>
+
+      {blueprintView && (
+        <BlueprintSheet
+          view={blueprintView}
+          basis={basis}
+          design={design}
+          plan={displayedPlan}
+          selection={selected}
+          onClose={() => {
+            setBlueprintView(undefined)
+            clearBlueprintLink()
+          }}
+          onOpen={(loaded, nextSnapshot) => {
+            userTouchedRef.current = true
+            const bound = bindBlueprint(loaded, nextSnapshot)
+            setBasis(nextSnapshot)
+            setMarket(nextSnapshot.market)
+            setContextMarket(nextSnapshot.market)
+            const choice = choiceFor(nextSnapshot)
+            setInvert(choice.invert)
+            setContextInvert(choice.invert)
+            setAddress(choice.address ?? '')
+            setCursor(nextSnapshot.spot)
+            dispatch({
+              type: 'reset',
+              design: {
+                name: loaded.name,
+                study: bound.study,
+                preferences: bound.preferences,
+                units: loaded.units,
+                source: loaded,
+              },
+            })
+            setSelected(initialSelected(nextSnapshot, bound.study))
+            setBlueprintView(undefined)
+            clearBlueprintLink()
+          }}
+        />
+      )}
+
+      <AgentSheet
+        agent={agent}
+        mode={agentMode}
+        basis={basis}
+        plan={activePlan}
+        reserve={study.reserve}
+        canAuthorize={
+          committeeOpen && basis.market === 'hedera' && agent.enabled
+        }
+        authorize={(envelope, _code) => {
+          conveneCommittee({ envelope, code: _code })
+        }}
+        close={() => setAgentMode(undefined)}
+      />
+    </div>
   )
 }

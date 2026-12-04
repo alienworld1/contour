@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { formatUnits } from 'viem'
 import {
   amount,
   ceilings,
   snapshotMaxAgeMs,
+  tokenAmount,
 } from '../../../packages/contracts/compile.ts'
 import type {
   CompileResult,
@@ -13,6 +15,14 @@ import type {
 } from '../../../packages/contracts/compile.ts'
 import { inventoryAt } from '../../../packages/contracts/geometry.ts'
 import { editable, measure, signed } from './study.ts'
+import { PinIcon, PinOffIcon, PlusIcon, TrashIcon } from './icons.tsx'
+
+function formatTokenRaw(raw: string, decimals: number) {
+  const num = Number(formatUnits(BigInt(raw), decimals))
+  if (num === 0) return '0'
+  if (num < 0.0001) return num.toExponential(2)
+  return new Intl.NumberFormat('en', { maximumFractionDigits: 6 }).format(num)
+}
 
 export function AmountField({
   label,
@@ -48,6 +58,59 @@ export function AmountField({
         {unit && <span aria-hidden="true">{unit}</span>}
       </span>
     </label>
+  )
+}
+
+export function ReserveControl({
+  basis,
+  value,
+  onChange,
+  onEndEdit,
+}: {
+  basis: Snapshot
+  value: string
+  onChange: (value: string) => void
+  onEndEdit: () => void
+}) {
+  const quote = basis.quote.symbol
+  const maxQuote = tokenAmount(basis.quote)
+  const numeric = Number.isFinite(Number(value))
+    ? Math.min(maxQuote, Math.max(0, Number(value)))
+    : 0
+  return (
+    <div className="form-section" id="studio-reserve">
+      <AmountField
+        label="Quote reserve minimum"
+        value={value}
+        unit={quote}
+        onChange={onChange}
+        onBlur={onEndEdit}
+      />
+      {maxQuote > 0 && (
+        <div className="reserve-slider-row">
+          <input
+            type="range"
+            aria-label="Quote reserve slider"
+            min={0}
+            max={maxQuote}
+            step={maxQuote / 200}
+            value={numeric}
+            onChange={(event) =>
+              onChange(
+                editable(
+                  Number(event.currentTarget.valueAsNumber.toPrecision(5)),
+                ),
+              )
+            }
+            onPointerUp={onEndEdit}
+            onKeyUp={onEndEdit}
+          />
+          <span className="reserve-pct">
+            {Math.round((numeric / maxQuote) * 100)}% free
+          </span>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -138,16 +201,31 @@ export function Capacity({
             if (mode === 'band') {
               change({
                 kind: 'band',
-                lower: (limits[0] + basis.spot) / 2,
-                upper: (limits[1] + basis.spot) / 2,
-                minimum: 100,
+                lower: Number(((limits[0] + basis.spot) / 2).toPrecision(6)),
+                upper: Number(((limits[1] + basis.spot) / 2).toPrecision(6)),
+                minimum:
+                  basis.market === 'example'
+                    ? 100
+                    : Math.max(
+                        1,
+                        Math.round(
+                          (basis.existing?.[0]?.liquidity ?? 100) * 0.25,
+                        ),
+                      ),
               })
             } else if (mode === 'trade') {
+              const quoteBal = tokenAmount(basis.quote)
+              const baseBal = tokenAmount(basis.base)
+              const frac = basis.market === 'example' ? 0.05 : 0.015
               change({
                 kind: 'trade',
-                direction: 'quote',
-                baseInput: '1',
-                quoteInput: '1',
+                direction: 'both',
+                baseInput: editable(
+                  Number(Math.max(0.0001, baseBal * frac).toPrecision(4)),
+                ),
+                quoteInput: editable(
+                  Number(Math.max(1, quoteBal * frac).toPrecision(4)),
+                ),
                 maxMove: 2,
               })
             } else {
@@ -270,8 +348,19 @@ export function Checkpoints({
   endEdit,
 }: CheckpointProps) {
   const [message, setMessage] = useState('')
+  const fieldsetRef = useRef<HTMLFieldSetElement>(null)
+  const justAddedRef = useRef(false)
+
+  useEffect(() => {
+    if (!justAddedRef.current) return
+    justAddedRef.current = false
+    fieldsetRef.current
+      ?.querySelector<HTMLInputElement>('input[name="Checkpoint price"]')
+      ?.focus()
+  }, [selected, points.length])
+
   return (
-    <fieldset className="form-section checkpoints">
+    <fieldset className="form-section checkpoints" ref={fieldsetRef}>
       <legend>Payoff checkpoints</legend>
       <table className="checkpoint-table">
         <thead>
@@ -311,7 +400,17 @@ export function Checkpoints({
                       </span>
                     )}
                   </td>
-                  <td>{point.pinned ? 'Pinned' : 'Soft'}</td>
+                  <td>
+                    <span className="pin-pill">
+                      {point.pinned ? (
+                        <>
+                          <PinIcon size={12} /> Pinned
+                        </>
+                      ) : (
+                        'Soft'
+                      )}
+                    </span>
+                  </td>
                 </tr>
               )
             })}
@@ -358,16 +457,32 @@ export function Checkpoints({
                   onBlur={endEdit}
                 />
               </div>
-              <label className="pin-label">
-                <input
-                  type="checkbox"
-                  checked={point.pinned}
-                  onChange={(event) =>
-                    edit(point.id, { pinned: event.currentTarget.checked })
-                  }
-                />{' '}
-                Pin checkpoint
-              </label>
+              <div className="point-editor-actions">
+                <label className="pin-label">
+                  <input
+                    type="checkbox"
+                    checked={point.pinned}
+                    onChange={(event) =>
+                      edit(point.id, { pinned: event.currentTarget.checked })
+                    }
+                  />
+                  {point.pinned ? (
+                    <PinIcon size={14} />
+                  ) : (
+                    <PinOffIcon size={14} />
+                  )}
+                  Pin checkpoint
+                </label>
+                <button
+                  type="button"
+                  className="quiet-action icon-action"
+                  onClick={() => remove(point.id)}
+                  disabled={point.pinned}
+                >
+                  <TrashIcon size={14} />
+                  Remove checkpoint
+                </button>
+              </div>
               {point.pinned && (
                 <AmountField
                   label="Hard tolerance"
@@ -388,26 +503,24 @@ export function Checkpoints({
                   <span> ({signed.format(achieved.difference)})</span>
                 </p>
               )}
-              <p className="field-error" aria-live="polite">
-                {message}
-              </p>
-              <button
-                type="button"
-                className="quiet-action"
-                onClick={() => remove(point.id)}
-                disabled={point.pinned}
-              >
-                Remove checkpoint
-              </button>
+              {message && (
+                <p className="field-error" aria-live="polite">
+                  {message}
+                </p>
+              )}
             </div>
           )
         })}
       <button
         type="button"
-        className="quiet-action"
+        className="quiet-action icon-action"
         disabled={points.length >= 12}
-        onClick={add}
+        onClick={() => {
+          justAddedRef.current = true
+          add()
+        }}
       >
+        <PlusIcon size={14} />
         Add checkpoint
       </button>
     </fieldset>
@@ -425,14 +538,18 @@ export function Resolution({
   result,
   ceiling,
   change,
+  inline = false,
 }: {
   result?: CompileResult
   ceiling: Study['ceiling']
   change: (value: Study['ceiling']) => void
+  inline?: boolean
 }) {
   return (
-    <section className="form-section resolution">
-      <h2 id="resolution-title">Max positions</h2>
+    <div className={inline ? 'resolution-inline' : 'form-section resolution'}>
+      <span id="resolution-title" className="resolution-label">
+        Max positions
+      </span>
       <div className="detents" role="group" aria-labelledby="resolution-title">
         {ceilings.map((value) => (
           <button
@@ -445,42 +562,43 @@ export function Resolution({
           </button>
         ))}
       </div>
-      <details>
+      <details className="compare-ceilings">
         <summary>Compare ceilings</summary>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Ceiling</th>
-              <th scope="col">Plan</th>
-              <th scope="col">Max error</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ceilings.map((value) => {
-              const option = result?.alternatives[value]
-              return (
-                <tr key={value} data-selected={value === ceiling}>
-                  <th scope="row">{value}</th>
-                  <td>
-                    {option?.status === 'compiled'
-                      ? option.positions.length + ' used'
-                      : option
-                        ? statusLabel(option)
-                        : 'Pending'}
-                  </td>
-                  <td>
-                    {option?.status === 'compiled'
-                      ? measure.format(option.maxError)
-                      : '—'}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        <p>Deployment cost estimate unavailable.</p>
+        <div className="compare-popover">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Ceiling</th>
+                <th scope="col">Plan</th>
+                <th scope="col">Max error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ceilings.map((value) => {
+                const option = result?.alternatives[value]
+                return (
+                  <tr key={value} data-selected={value === ceiling}>
+                    <th scope="row">{value}</th>
+                    <td>
+                      {option?.status === 'compiled'
+                        ? option.positions.length + ' used'
+                        : option
+                          ? statusLabel(option)
+                          : 'Pending'}
+                    </td>
+                    <td>
+                      {option?.status === 'compiled'
+                        ? measure.format(option.maxError)
+                        : '—'}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       </details>
-    </section>
+    </div>
   )
 }
 
@@ -501,14 +619,14 @@ export function CompileStatus({
 }) {
   const text = validation
     ? 'Check study inputs'
-    : active
-      ? statusLabel(active)
-      : plan
-        ? plan.positions.length
-          ? `Compiled · ${plan.positions.length} of ${ceiling} allowed`
-          : 'Compiled · No added liquidity'
-        : pause
-          ? 'Editing checkpoint'
+    : pause
+      ? 'Editing checkpoint'
+      : active
+        ? statusLabel(active)
+        : plan
+          ? plan.positions.length
+            ? `Compiled · ${plan.positions.length} of ${ceiling} allowed`
+            : 'Compiled · No added liquidity'
           : 'Compiling study'
   return (
     <div className="compile-actions">
@@ -545,6 +663,7 @@ export function Inventory({
   const parts = [
     {
       name: 'Uncommitted quote',
+      group: 'Free to spend',
       value: plan.freeQuote,
       token: basis.quote.symbol,
       share: plan.freeQuote,
@@ -552,6 +671,7 @@ export function Inventory({
     },
     {
       name: 'Uncommitted base',
+      group: 'Free to spend',
       value: plan.freeBase,
       token: basis.base.symbol,
       share: plan.freeBase * cursor,
@@ -559,6 +679,7 @@ export function Inventory({
     },
     {
       name: 'Quote inside LP',
+      group: 'Withdrawal required',
       value: insideQuote,
       token: basis.quote.symbol,
       share: insideQuote,
@@ -566,6 +687,7 @@ export function Inventory({
     },
     {
       name: 'Base inside LP',
+      group: 'Withdrawal required',
       value: insideBase,
       token: basis.base.symbol,
       share: insideBase * cursor,
@@ -578,8 +700,8 @@ export function Inventory({
         <div>
           <h2 id="inventory-title">Modeled inventory</h2>
           <p>
-            At {measure.format(cursor)} {basis.quote.symbol} per{' '}
-            {basis.base.symbol}
+            At hypothetical price {measure.format(cursor)} {basis.quote.symbol}{' '}
+            per {basis.base.symbol}
           </p>
         </div>
         <div className="inventory-value">
@@ -602,6 +724,15 @@ export function Inventory({
           ))}
         </div>
       )}
+      <div className="swatch-legend" aria-hidden="true">
+        <span>
+          <i className="inventory-swatch quote" /> Free to spend
+        </span>
+        <span>
+          <i className="inventory-swatch quote inside" /> Inside LP · withdrawal
+          required
+        </span>
+      </div>
       <table className="data-table">
         <tbody>
           {parts.map((part) => (
@@ -621,8 +752,8 @@ export function Inventory({
         </tbody>
       </table>
       <p>
-        LP quote requires withdrawal to spend. Inventory conversion reverses as
-        price returns through a range.
+        Inventory conversion reverses if price returns through a range while
+        liquidity remains deployed.
       </p>
     </section>
   )
@@ -631,7 +762,6 @@ export function Inventory({
 export function PlanDetails({
   basis,
   plan,
-  previous,
   result,
 }: {
   basis: Snapshot
@@ -641,131 +771,58 @@ export function PlanDetails({
 }) {
   const quote = basis.quote.symbol
   return (
-    <>
-      <dl className="result-bar">
-        <div>
-          <dt>Uncommitted quote</dt>
-          <dd>
-            {measure.format(plan.freeQuote)} <span>{quote}</span>
-          </dd>
-          {previous && (
-            <small>
-              {signed.format(plan.freeQuote - previous.freeQuote)} from prior
-              study
-            </small>
-          )}
-        </div>
-        <div>
-          <dt>Max checkpoint error</dt>
-          <dd>
-            {measure.format(plan.maxError)} <span>{quote}</span>
-          </dd>
-          {previous && (
-            <small>
-              {signed.format(plan.maxError - previous.maxError)} from prior
-              study
-            </small>
-          )}
-        </div>
-        {plan.trades.length > 0 && (
-          <div>
-            <dt>Largest terminal movement</dt>
-            <dd>
-              {measure.format(Math.max(...plan.trades.map(({ move }) => move)))}{' '}
-              <span>%</span>
-            </dd>
-          </div>
-        )}
-        {plan.bandMinimum !== null && (
-          <div>
-            <dt>Minimum added in band</dt>
-            <dd>{measure.format(plan.bandMinimum)}</dd>
-          </div>
-        )}
-      </dl>
-      <details className="plan-details">
-        <summary>Allocation and model details</summary>
-        {plan.positions.length > 0 && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Price range</th>
-                <th scope="col">Liquidity</th>
-                <th scope="col">Integer commitments</th>
+    <details className="plan-details">
+      <summary>
+        Compiler math &amp; exact integer commitments ({result.solveMs} ms ·{' '}
+        {result.candidates.length} candidates)
+      </summary>
+      {plan.positions.length > 0 && (
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Price range</th>
+              <th scope="col">Liquidity</th>
+              <th scope="col">Commitments (human · raw)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {plan.positions.map((range) => (
+              <tr key={range.ticks.join(':')}>
+                <th scope="row">
+                  {measure.format(range.lower)} – {measure.format(range.upper)}
+                  <br />
+                  <small className="raw-subtext">
+                    ticks {range.ticks[0]}..{range.ticks[1]}
+                  </small>
+                </th>
+                <td>{measure.format(range.liquidity)}</td>
+                <td>
+                  {formatTokenRaw(range.baseRaw, basis.base.decimals)}{' '}
+                  {basis.base.symbol} ·{' '}
+                  {formatTokenRaw(range.quoteRaw, basis.quote.decimals)} {quote}
+                  <br />
+                  <small className="raw-subtext">
+                    {range.baseRaw} raw · {range.quoteRaw} raw
+                  </small>
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {plan.positions.map((range) => (
-                <tr key={range.ticks.join(':')}>
-                  <th scope="row">
-                    {measure.format(range.lower)} –{' '}
-                    {measure.format(range.upper)}
-                  </th>
-                  <td>{measure.format(range.liquidity)}</td>
-                  <td>
-                    {range.baseRaw} raw {basis.base.symbol}
-                    <br />
-                    {range.quoteRaw} raw {quote}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {plan.trades.length > 0 && (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Modeled exact input</th>
-                <th scope="col">Terminal price</th>
-                <th scope="col">Average price</th>
-                <th scope="col">Input fee</th>
-              </tr>
-            </thead>
-            <tbody>
-              {plan.trades.map((trade) => {
-                const input =
-                  trade.direction === 'base' ? basis.base.symbol : quote
-                return (
-                  <tr key={trade.direction}>
-                    <th scope="row">
-                      {measure.format(trade.input)} {input}
-                    </th>
-                    <td>
-                      {measure.format(trade.terminal)} (
-                      {measure.format(trade.move)}%)
-                    </td>
-                    <td>
-                      {trade.averagePrice === null
-                        ? 'Unavailable'
-                        : measure.format(trade.averagePrice)}
-                    </td>
-                    <td>
-                      {measure.format(trade.fee)} {input}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        )}
-        {plan.trades.map((trade) => (
-          <p key={trade.direction}>
-            {trade.direction === 'base' ? basis.base.symbol : quote} capacity to
-            movement limit · {measure.format(trade.existingCapacity)} existing +{' '}
-            {measure.format(trade.proposedCapacity)} added, after fees.
-          </p>
-        ))}
-        <p>
-          {result.candidates.length} tick-aligned candidate ranges ·{' '}
-          {result.solveMs} ms · Plan <code>{plan.planId}</code>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {plan.trades.map((trade) => (
+        <p key={trade.direction}>
+          {trade.direction === 'base' ? basis.base.symbol : quote} capacity to
+          movement limit · {measure.format(trade.existingCapacity)} existing +{' '}
+          {measure.format(trade.proposedCapacity)} added, after fees.
         </p>
-        <p>
-          Continuous fit error {measure.format(plan.continuousError)} {quote}.
-          Principal uses static positions and excludes accrued fees and gas.
-        </p>
-      </details>
-    </>
+      ))}
+      <p>
+        Continuous fit error {measure.format(plan.continuousError)} {quote} ·
+        Plan <code>{plan.planId}</code>. Principal uses static positions and
+        excludes accrued fees and gas.
+      </p>
+    </details>
   )
 }
 
