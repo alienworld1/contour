@@ -15,30 +15,30 @@ import { compileResult, example } from '../packages/contracts/compile.ts'
 import type { Study } from '../packages/contracts/compile.ts'
 
 const study: Study = {
-  reserve: '4500',
+  reserve: '450',
   ceiling: 2,
   checkpoints: [
-    { id: 'left', price: 75, target: '16800', pinned: false, tolerance: '0' },
+    { id: 'left', price: 75, target: '1680', pinned: false, tolerance: '0' },
     {
       id: 'right',
       price: 125,
-      target: '20400',
+      target: '2040',
       pinned: true,
-      tolerance: '850',
+      tolerance: '85',
     },
   ],
   depth: {
     kind: 'trade',
     direction: 'both',
-    baseInput: '2',
-    quoteInput: '200',
+    baseInput: '0.2',
+    quoteInput: '20',
     maxMove: 2,
   },
 }
 const preferences = {
   ...emptyPreferences,
   priority: 'reserve' as const,
-  payoffLatitude: '150',
+  payoffLatitude: '15',
 }
 const absolute = createBlueprint(
   'The Commons',
@@ -59,20 +59,20 @@ test('round-trips absolute intent and translates only relative fields', () => {
     trade: 'absolute',
   })
   assert.equal(relative.study.reserve, '0.45')
-  assert.equal(relative.study.checkpoints[0].price, 1 - 25 / 60)
+  assert.equal(relative.study.checkpoints[0].price, 1 - 25 / 80)
   const translated = bindBlueprint(relative, {
     ...example,
     spot: 200,
     domain: [160, 260],
-    base: { ...example.base, raw: '5000000000' },
-    quote: { ...example.quote, raw: '20000000000' },
+    base: { ...example.base, raw: '500000000' },
+    quote: { ...example.quote, raw: '2000000000' },
   })
-  assert.equal(translated.study.reserve, '9000')
+  assert.equal(translated.study.reserve, '900')
   assert.deepEqual(translated.study.depth, study.depth)
-  assert.equal(translated.study.checkpoints[1].price, 250)
+  assert.equal(translated.study.checkpoints[1].price, 225)
   assert.equal(translated.study.checkpoints[1].pinned, true)
-  assert.equal(translated.study.checkpoints[1].tolerance, '1275')
-  assert.equal(translated.preferences.payoffLatitude, '225')
+  assert.equal(translated.study.checkpoints[1].tolerance, '127.5')
+  assert.equal(translated.preferences.payoffLatitude, '22.5')
 })
 
 test('rejects oversized, unknown versions, duplicate checkpoints and unauthorized fields', () => {

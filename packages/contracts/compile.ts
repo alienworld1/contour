@@ -53,6 +53,18 @@ export const snapshot = z.object({
     })
     .nullable(),
   existing: z.array(interval).max(513).nullable(),
+  liveQuote: z
+    .object({
+      direction: z.enum(['base', 'quote']),
+      inputRaw: raw,
+      outputRaw: raw,
+      inputSymbol: z.string(),
+      outputSymbol: z.string(),
+      inputDecimals: z.int().min(0).max(18),
+      outputDecimals: z.int().min(0).max(18),
+    })
+    .nullable()
+    .optional(),
 })
 export type Snapshot = z.infer<typeof snapshot>
 
@@ -144,10 +156,20 @@ const category = z.enum([
   'timeout',
   'solver',
 ])
+export const diagnosis = z.object({
+  shortfallQuote: z.number().positive().optional(),
+  shortfallBase: z.number().positive().optional(),
+  maxReserveQuote: z.number().nonnegative().optional(),
+  achievableMovePct: z.number().positive().optional(),
+  achievableBandLiquidity: z.number().nonnegative().optional(),
+  minCeilingNeeded: ceiling.optional(),
+})
+export type Diagnosis = z.infer<typeof diagnosis>
 export const failure = z.object({
   status: z.enum(['infeasible', 'unavailable']),
   category,
   reason: z.string().min(1),
+  diagnosis: diagnosis.optional(),
 })
 const trade = z.object({
   direction: z.enum(['base', 'quote']),
@@ -157,6 +179,7 @@ const trade = z.object({
   proposedCapacity: quantity,
   terminal: price,
   move: quantity,
+  holdMove: quantity.nullable().optional(),
   averagePrice: price.nullable(),
 })
 export const plan = z.object({
@@ -239,18 +262,18 @@ const exampleBase = {
 
 export const example: Snapshot = {
   ...exampleBase,
-  id: 'commons-example-v2',
+  id: 'commons-draft-v3',
   market: 'example',
-  reference: 'Synthetic balances',
-  base: { symbol: 'BASE', decimals: 8, raw: '10000000000' },
-  quote: { symbol: 'QUOTE', decimals: 6, raw: '10000000000' },
+  reference: 'Local draft',
+  base: { symbol: 'TOKEN', decimals: 8, raw: '1000000000' },
+  quote: { symbol: 'USDC', decimals: 6, raw: '1000000000' },
   spot: 100,
-  domain: [70, 130],
+  domain: [60, 160],
   coverage: null,
   existing: [
-    { lower: 70, upper: 87, liquidity: 8000 },
-    { lower: 87, upper: 114, liquidity: 18000 },
-    { lower: 114, upper: 130, liquidity: 12000 },
+    { lower: 60, upper: 82, liquidity: 160 },
+    { lower: 82, upper: 118, liquidity: 220 },
+    { lower: 118, upper: 160, liquidity: 160 },
   ],
 }
 

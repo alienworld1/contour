@@ -60,6 +60,7 @@ export type InferredMandate = z.infer<typeof inferredMandate>
 export const evaluateVariant = z.strictObject({
   objective,
   ceiling: study.shape.ceiling,
+  reserveTarget: amount.optional(),
 })
 export type Variant = z.infer<typeof evaluateVariant>
 const id = z.string().regex(/^[0-9a-f]{24}$/)

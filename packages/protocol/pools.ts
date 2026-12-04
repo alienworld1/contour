@@ -19,6 +19,9 @@ import { humanPrice, liquidityIntervals, tickPrice } from './math.ts'
 
 const fee = 3000
 export const v4StateViewAddress = '0xe1dd9c3fa50edb962e442f60dfbc432e24537e4c'
+export const v4QuoterAddress = getAddress(
+  '0x68afa8b853caa7a2d40b0f6aee5c4dbc147c8244',
+)
 export const sepoliaKey = {
   currency0: getAddress('0x1c7d4b196cb0c7b01d743fbc6116a902379c7238'),
   currency1: getAddress('0xfff9976782d46cc05630d1f6ebab18b2324d6b14'),
@@ -59,6 +62,11 @@ export const stateView = parseAbi([
   'function getLiquidity(bytes32 poolId) view returns (uint128 liquidity)',
   'function getTickBitmap(bytes32 poolId, int16 tick) view returns (uint256 bitmap)',
   'function getTickLiquidity(bytes32 poolId, int24 tick) view returns (uint128 liquidityGross, int128 liquidityNet)',
+])
+const v4QuoteAbi = parseAbi([
+  'struct PoolKey {address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks;}',
+  'struct QuoteParams {PoolKey poolKey; bool zeroForOne; uint128 exactAmount; bytes hookData;}',
+  'function quoteExactInputSingle(QuoteParams) returns (uint256 amountOut,uint256 gasEstimate)',
 ])
 export const saucerFactory = parseAbi([
   'function getPool(address tokenA, address tokenB, uint24 fee) view returns (address pool)',
@@ -196,6 +204,7 @@ type Readings = Awaited<ReturnType<typeof holdings>> & {
   spacing: number
   feePpm: number | null
   coverage: Snapshot['coverage']
+  liveQuote?: { inputRaw: bigint; outputRaw: bigint } | null
   reference: string
   observedAt: string
 }
@@ -271,7 +280,36 @@ function finish(
     domain: [Math.min(...bounds), Math.max(...bounds)],
     coverage: existing === null ? null : read.coverage,
     existing,
+    liveQuote:
+      !ethMarket || !read.liveQuote
+        ? null
+        : {
+            direction: invert ? 'quote' : 'base',
+            inputRaw: read.liveQuote.inputRaw.toString(),
+            outputRaw: read.liveQuote.outputRaw.toString(),
+            inputSymbol: 'WETH',
+            outputSymbol: 'USDC',
+            inputDecimals: 18,
+            outputDecimals: 6,
+          },
   })
+}
+
+export async function quoteSepoliaPool(
+  blockNumber: bigint,
+  exactAmount: bigint,
+  zeroForOne: boolean,
+) {
+  const {
+    result: [output],
+  } = await sepoliaClient.simulateContract({
+    address: v4QuoterAddress,
+    abi: v4QuoteAbi,
+    functionName: 'quoteExactInputSingle',
+    blockNumber,
+    args: [{ poolKey: sepoliaKey, zeroForOne, exactAmount, hookData: '0x' }],
+  })
+  return output
 }
 
 async function readSepolia(account?: Address, includeDepth = true) {
@@ -305,16 +343,25 @@ async function readSepolia(account?: Address, includeDepth = true) {
   ])
   if (price === 0n) throw Error('The verified Sepolia pool is uninitialized.')
   const spacing = sepoliaKey.tickSpacing
-  const coverage = includeDepth
-    ? await collect(
-        tick,
-        active,
-        spacing,
-        (word) => view.read.getTickBitmap([sepoliaPoolId, word], atBlock),
-        (atTick) =>
-          view.read.getTickLiquidity([sepoliaPoolId, atTick], atBlock),
-      )
-    : null
+  const sampleInput = 400_000_000_000_000n
+  const [coverage, liveQuote] = includeDepth
+    ? await Promise.all([
+        collect(
+          tick,
+          active,
+          spacing,
+          (word) => view.read.getTickBitmap([sepoliaPoolId, word], atBlock),
+          (atTick) =>
+            view.read.getTickLiquidity([sepoliaPoolId, atTick], atBlock),
+        ),
+        Promise.race([
+          quoteSepoliaPool(blockNumber, sampleInput, false)
+            .then((outputRaw) => ({ inputRaw: sampleInput, outputRaw }))
+            .catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+        ]),
+      ])
+    : [null, null]
   const verified = await sepoliaClient.getBlock({ blockNumber })
   if (verified.hash !== block.hash)
     throw Error('Sepolia changed during the reads.')
@@ -326,6 +373,7 @@ async function readSepolia(account?: Address, includeDepth = true) {
     spacing,
     feePpm: lpFee === fee && protocol === 0 ? lpFee : null,
     coverage,
+    liveQuote,
     blockNumber,
     reference: 'Sepolia block ' + blockNumber,
     observedAt: new Date(Number(block.timestamp) * 1000).toISOString(),

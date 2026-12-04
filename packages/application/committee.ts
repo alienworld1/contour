@@ -45,7 +45,12 @@ const modelCeiling = z
   .min(0)
   .max(3)
   .describe('Maximum number of LP positions, as an integer from zero to three.')
-const modelVariant = evaluateVariant.extend({ ceiling: modelCeiling })
+const modelVariant = evaluateVariant.extend({
+  ceiling: modelCeiling,
+  reserveTarget: evaluateVariant.shape.reserveTarget.describe(
+    'Optional soft quote reserve target at least equal to the confirmed minimum reserve.',
+  ),
+})
 const modelDraft = z.strictObject({
   reserve: inferredMandate.shape.reserve.unwrap().optional(),
   checkpoints: inferredMandate.shape.checkpoints.unwrap().min(1).optional(),
@@ -67,7 +72,7 @@ const pass = z.strictObject({ reason: text })
 const compileTool = {
   name: 'compile_variant',
   description:
-    'Evaluate the same mandate with a soft objective and a resolution up to the confirmed maximum.',
+    'Evaluate the same mandate with a soft objective, a resolution up to the confirmed maximum, and an optional soft reserveTarget >= confirmed reserve.',
   schema: modelVariant,
 }
 const compareTool = {
@@ -343,17 +348,30 @@ export async function deliberate(
 
   function validateVariant(variant: Variant) {
     if (variant.ceiling > design.ceiling) throw new InvalidModelOutput()
+    if (
+      variant.reserveTarget !== undefined &&
+      Number(variant.reserveTarget) < Number(design.reserve)
+    )
+      throw new InvalidModelOutput()
   }
 
   async function evaluate(variant: Variant) {
     signal.throwIfAborted()
     validateVariant(variant)
-    // All returned resolutions are from one solve; objective is the only cache dimension.
-    let pending = cache.get(variant.objective)
+    const reserveOverride = variant.reserveTarget ?? design.reserve
+    const cacheKey = variant.objective + ':' + reserveOverride
+    const targetDesign =
+      reserveOverride === design.reserve
+        ? design
+        : { ...design, reserve: reserveOverride }
+    // All returned resolutions are from one solve; objective + reserveTarget are the cache dimensions.
+    let pending = cache.get(cacheKey)
     if (!pending) {
+      if (run.usage.solves >= budget.variantSolves + 1)
+        throw Error('Variant evaluation budget reached.')
       run.usage.solves++
       pending = compileContour(
-        design,
+        targetDesign,
         basis,
         variant.objective === 'payoff' || baselineError === undefined
           ? undefined
@@ -364,7 +382,7 @@ export async function deliberate(
               },
             },
       )
-      cache.set(variant.objective, pending)
+      cache.set(cacheKey, pending)
     }
     const result = await pending
     signal.throwIfAborted()
@@ -386,7 +404,7 @@ export async function deliberate(
   async function explore(role: Role, initial: Plan[]) {
     const seen = new Map(initial.map((p) => [p.planId, p]))
     const steps: string[] = []
-    for (let turn = 0; turn < 2; turn++) {
+    for (let turn = 0; turn < 3; turn++) {
       const tools: Tool[] = [
         {
           name: 'submit_proposal',
@@ -394,14 +412,14 @@ export async function deliberate(
           schema: propose,
         },
       ]
-      if (turn === 0) tools.push(compileTool, compareTool)
+      if (turn < 2) tools.push(compileTool, compareTool)
       const response = await ask(
-        `You are ${role}. ${roleGoals[role]} Independently explore at least one variant when useful. ` +
+        `You are ${role}. ${roleGoals[role]} Independently explore variants when useful (you may also test a higher soft reserveTarget). ` +
           (role === 'Market Maker'
             ? 'Use the depth objective to explore a stronger market, then favor evaluated lower movement or greater liquidity. '
-            : 'Explore the reserve objective, then favor evaluated payoff fit and uncommitted quote. ') +
+            : 'Explore the reserve objective (optionally raising reserveTarget), then favor evaluated payoff fit and uncommitted quote. ') +
           `The maximum ceiling is ${design.ceiling}. Use an integer between zero and that ceiling. ` +
-          'Choose the best plan for your role from the evaluated IDs and explain a measured compromise. ' +
+          'Choose the best plan for your role from the evaluated IDs and explain a measured compromise citing exact returned metrics. ' +
           options([...seen.values()]) +
           '\nPrevious tool results: ' +
           steps.join('; '),
@@ -490,12 +508,16 @@ export async function deliberate(
     event(run, 'Challenge / revision', reviewer.role + ' requested a revision.')
     const { selected } = await evaluate(variant)
     if (selected.status === 'compiled' && selected.planId !== target.planId) {
+      const original = run.plans.find((p) => p.planId === target.planId)
+      const revisionNote = original
+        ? `Revised on ${reviewer.role} challenge: fit error ${original.maxError.toPrecision(4)} → ${selected.maxError.toPrecision(4)} ${basis.quote.symbol}, free quote ${original.freeQuote.toPrecision(4)} → ${selected.freeQuote.toPrecision(4)}, market metric ${marketMetric(original, basis.spot).toPrecision(4)} → ${marketMetric(selected, basis.spot).toPrecision(4)}.`
+        : `Revised on ${reviewer.role} challenge: ${requested.reason}`
       run.proposals.push({
         role: target.role,
         version: 2,
         planId: selected.planId,
         objective: requested.variant.objective,
-        rationale: 'Compiler revision in response to the challenge.',
+        rationale: revisionNote.slice(0, 240),
         respondsTo: reviewer.role,
       })
       event(run, 'Challenge / revision', target.role + ' revision evaluated.')

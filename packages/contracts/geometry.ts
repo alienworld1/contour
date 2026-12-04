@@ -9,6 +9,7 @@ export type Wall = {
   side: 'minimum' | 'maximum'
   rule: string
   guides: { price: number; value: number }[]
+  boundary?: { p1: number; v1: number; p2: number; v2: number }
 }
 
 export function checkpointWall(
@@ -35,24 +36,65 @@ export function checkpointWall(
     limit: 0,
     rule: 'Nonnegative principal',
     guides: [] as Wall['guides'],
+    boundary: {
+      p1: basis.domain[0],
+      v1: 0,
+      p2: basis.domain[1],
+      v2: 0,
+    },
   }
-  let upper = { limit: held, rule: 'Hold line', guides: [] as Wall['guides'] }
+  let upper = {
+    limit: held,
+    rule: 'Hold line',
+    guides: [] as Wall['guides'],
+    boundary: {
+      p1: basis.domain[0],
+      v1: holdValue(basis, basis.domain[0]),
+      p2: basis.domain[1],
+      v2: holdValue(basis, basis.domain[1]),
+    },
+  }
   for (const [i, a] of pins.entries()) {
     if (a.price === p) {
-      lower = { limit: a.low, rule: 'Starting value', guides: [a] }
-      upper = { limit: a.high, rule: 'Starting value', guides: [a] }
+      lower = {
+        limit: a.low,
+        rule: 'Starting value',
+        guides: [a],
+        boundary: { p1: a.price, v1: a.low, p2: a.price, v2: a.low },
+      }
+      upper = {
+        limit: a.high,
+        rule: 'Starting value',
+        guides: [a],
+        boundary: { p1: a.price, v1: a.high, p2: a.price, v2: a.high },
+      }
     }
     if (a.price < p && a.low > lower.limit)
-      lower = { limit: a.low, rule: 'Monotonicity', guides: [a] }
+      lower = {
+        limit: a.low,
+        rule: 'Monotonicity',
+        guides: [a],
+        boundary: { p1: a.price, v1: a.low, p2: basis.domain[1], v2: a.low },
+      }
     if (a.price > p && a.high < upper.limit)
-      upper = { limit: a.high, rule: 'Monotonicity', guides: [a] }
+      upper = {
+        limit: a.high,
+        rule: 'Monotonicity',
+        guides: [a],
+        boundary: { p1: basis.domain[0], v1: a.high, p2: a.price, v2: a.high },
+      }
     for (const b of pins.slice(i + 1)) {
       if (a.price === b.price) continue
       const fraction = (p - a.price) / (b.price - a.price)
       if (fraction > 0 && fraction < 1) {
         const limit = a.low * (1 - fraction) + b.low * fraction
         if (limit > lower.limit)
-          lower = { limit, rule: 'Concavity', guides: [a, b] }
+          lower = {
+            limit,
+            rule: 'Concavity',
+            guides: [a, b],
+            boundary: { p1: a.price, v1: a.low, p2: b.price, v2: b.low },
+          }
       } else if (fraction < 0 || fraction > 1) {
         const limit =
           fraction < 0
@@ -67,8 +109,23 @@ export function checkpointWall(
         if (
           limit < upper.limit - 1e-8 ||
           (Math.abs(limit - upper.limit) <= 1e-8 && strongerTie)
-        )
-          upper = { limit, rule: 'Concavity', guides: [a, b] }
+        ) {
+          const edge = fraction < 0 ? basis.domain[0] : basis.domain[1]
+          const edgeFrac = (edge - a.price) / (b.price - a.price)
+          const edgeVal =
+            fraction < 0
+              ? a.high * (1 - edgeFrac) + b.low * edgeFrac
+              : a.low * (1 - edgeFrac) + b.high * edgeFrac
+          upper = {
+            limit,
+            rule: 'Concavity',
+            guides: [a, b],
+            boundary:
+              fraction < 0
+                ? { p1: edge, v1: edgeVal, p2: a.price, v2: a.high }
+                : { p1: b.price, v1: b.high, p2: edge, v2: edgeVal },
+          }
+        }
       }
     }
   }

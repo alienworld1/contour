@@ -16,18 +16,20 @@ const request = compileRequest.parse({
   schemaVersion: 2,
   revision: 0,
   snapshotId: example.id,
-  reserve: '4500',
+  reserve: '400',
   ceiling: 3,
   checkpoints: [
-    { id: 'low', price: 75, target: '16800', pinned: false, tolerance: '0' },
-    { id: 'high', price: 125, target: '20400', pinned: false, tolerance: '0' },
+    { id: 'p1', price: 68.8, target: '1593', pinned: false, tolerance: '0' },
+    { id: 'p2', price: 85.6, target: '1829', pinned: false, tolerance: '0' },
+    { id: 'p3', price: 121.6, target: '2178', pinned: false, tolerance: '0' },
+    { id: 'p4', price: 146.8, target: '2324', pinned: false, tolerance: '0' },
   ],
   depth: {
     kind: 'trade',
     direction: 'both',
-    baseInput: '2',
-    quoteInput: '200',
-    maxMove: 2,
+    baseInput: '0.5',
+    quoteInput: '50',
+    maxMove: 5,
   },
 })
 

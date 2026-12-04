@@ -43,21 +43,21 @@ import type { ReviewedPosition } from '../packages/contracts/wallet.ts'
 
 const gateway = 'http://127.0.0.1:' + (process.env.PORT ?? '4174')
 const checkpoints = [
-  { id: 'left', price: 75, target: '16800', pinned: false, tolerance: '0' },
-  { id: 'right', price: 125, target: '20400', pinned: false, tolerance: '0' },
+  { id: 'left', price: 75, target: '1680', pinned: false, tolerance: '0' },
+  { id: 'right', price: 125, target: '2040', pinned: false, tolerance: '0' },
 ]
 const initial: CompileRequest = {
   schemaVersion: 2,
   revision: 0,
   snapshotId: example.id,
   ceiling: 3,
-  reserve: '4500',
+  reserve: '450',
   checkpoints,
   depth: {
     kind: 'trade',
     direction: 'both',
-    baseInput: '2',
-    quoteInput: '200',
+    baseInput: '0.2',
+    quoteInput: '20',
     maxMove: 2,
   },
 }
@@ -113,11 +113,11 @@ test('conserves raw balances and respects reserve across deterministic ceiling c
         BigInt(example[token].raw),
       )
     }
-    assert.ok(plan.freeQuote >= 4500)
+    assert.ok(plan.freeQuote >= 450)
     assert.ok(plan.maxError <= previousError + 1e-7)
     previousError = plan.maxError
     const spot = plan.curve.find((point) => point.price === 100)
-    assert.ok(spot && Math.abs(spot.compiled - 20_000) < 5e-6)
+    assert.ok(spot && Math.abs(spot.compiled - 2_000) < 5e-6)
     assert.ok(plan.curve.every((p) => p.compiled <= p.hold + 1e-6))
   }
   compiled(first.alternatives[2])
@@ -135,17 +135,16 @@ test('checkpoint and reserve edits change the allocation and scrubber inventory 
   const edit = (
     await compile({
       revision: 1,
-      checkpoints: [{ ...checkpoints[0], target: '17300' }, checkpoints[1]],
+      checkpoints: [{ ...checkpoints[0], target: '1730' }, checkpoints[1]],
     })
   ).alternatives[3]
-  const tight = (await compile({ revision: 2, reserve: '9500' }))
-    .alternatives[3]
+  const tight = (await compile({ revision: 2, reserve: '950' })).alternatives[3]
   compiled(baseline)
   compiled(edit)
   compiled(tight)
   assert.notDeepEqual(edit.curve, baseline.curve)
   assert.notDeepEqual(tight.curve, baseline.curve)
-  assert.ok(tight.freeQuote >= 9500)
+  assert.ok(tight.freeQuote >= 950)
   const low = inventoryAt(baseline, 78)
   const high = inventoryAt(baseline, 125)
   assert.ok(low.insideBase > high.insideBase)
@@ -164,8 +163,8 @@ test('retains hard pins and tolerance, refuses rounding violations, and explains
   const valid = (
     await compile({
       checkpoints: [
-        { ...checkpoints[0], target: '17500', pinned: true },
-        { ...checkpoints[1], target: '22500', pinned: true },
+        { ...checkpoints[0], target: '1750', pinned: true },
+        { ...checkpoints[1], target: '2250', pinned: true },
       ],
     })
   ).alternatives[3]
@@ -175,8 +174,8 @@ test('retains hard pins and tolerance, refuses rounding violations, and explains
   const tolerated = (
     await compile({
       checkpoints: [
-        { ...checkpoints[0], target: '17500', pinned: true, tolerance: '0.01' },
-        { ...checkpoints[1], target: '21900', pinned: true, tolerance: '0.01' },
+        { ...checkpoints[0], target: '1750', pinned: true, tolerance: '0.01' },
+        { ...checkpoints[1], target: '2190', pinned: true, tolerance: '0.01' },
       ],
     })
   ).alternatives[3]
@@ -188,12 +187,12 @@ test('retains hard pins and tolerance, refuses rounding violations, and explains
     await compile({
       depth: { kind: 'none' },
       checkpoints: [
-        { ...checkpoints[0], target: '17500', pinned: true },
+        { ...checkpoints[0], target: '1750', pinned: true },
         {
           ...checkpoints[1],
-          target: '21900',
+          target: '2190',
           pinned: true,
-          tolerance: '0.001',
+          tolerance: '0.0001',
         },
       ],
     })
@@ -202,15 +201,17 @@ test('retains hard pins and tolerance, refuses rounding violations, and explains
   assert.equal(rounded.category, 'rounding')
   const impossible = (
     await compile({
-      checkpoints: [{ ...checkpoints[1], target: '23000', pinned: true }],
+      checkpoints: [{ ...checkpoints[1], target: '2300', pinned: true }],
     })
   ).alternatives[3]
   assert.ok(impossible.status === 'infeasible')
   assert.equal(impossible.category, 'geometry')
-  assert.match(impossible.reason, /hold line.*22,500/i)
-  const reserve = (await compile({ reserve: '10000.01' })).alternatives[3]
+  assert.match(impossible.reason, /hold line.*2,250/i)
+  const reserve = (await compile({ reserve: '1000.01' })).alternatives[3]
   assert.ok(reserve.status === 'infeasible')
   assert.match(reserve.reason, /available quote balance by 0\.01/i)
+  assert.equal(reserve.diagnosis?.maxReserveQuote, 1000)
+  assert.ok(Math.abs((reserve.diagnosis?.shortfallQuote ?? 0) - 0.01) < 1e-6)
   const points = [
     { id: 'a', price: 1750, target: '24000', pinned: true, tolerance: '0' },
     { id: 'b', price: 2500, target: '30000', pinned: true, tolerance: '0' },
@@ -230,8 +231,8 @@ test('integrates both directed requirements and reports movement, fee and effect
     depth: {
       kind: 'trade',
       direction: 'both',
-      baseInput: '2',
-      quoteInput: '1900',
+      baseInput: '0.5',
+      quoteInput: '50',
       maxMove: 2,
     },
   })
@@ -240,6 +241,7 @@ test('integrates both directed requirements and reports movement, fee and effect
   assert.equal(plan.trades.length, 2)
   for (const trade of plan.trades) {
     assert.ok(trade.move <= 2 + 1e-9)
+    assert.ok(trade.holdMove && trade.holdMove > trade.move)
     assert.ok(trade.averagePrice !== null)
     assert.ok(Math.abs(trade.input * 0.003 - trade.fee) < 1e-10)
     assert.ok(
@@ -251,16 +253,17 @@ test('integrates both directed requirements and reports movement, fee and effect
     )
   }
   assert.equal(result.alternatives[0].status, 'infeasible')
+  assert.equal(result.alternatives[0].diagnosis?.minCeilingNeeded, 1)
 })
 
 test('enforces full-band depth, including boundaries and overlapping positions', async () => {
   const result = await compile({
-    depth: { kind: 'band', lower: 84, upper: 119, minimum: 500 },
+    depth: { kind: 'band', lower: 84, upper: 119, minimum: 50 },
   })
   assert.equal(result.alternatives[0].status, 'infeasible')
   const plan = result.alternatives[3]
   compiled(plan)
-  assert.ok((plan.bandMinimum ?? 0) >= 500 - 1e-10)
+  assert.ok((plan.bandMinimum ?? 0) >= 50 - 1e-10)
   for (const section of plan.proposed) {
     const active = plan.positions.filter(
       (r) => r.lower <= section.lower && r.upper > section.lower,
@@ -271,7 +274,7 @@ test('enforces full-band depth, including boundaries and overlapping positions',
       ) < 1e-8,
     )
     if (section.lower < 119 && section.upper > 84)
-      assert.ok(section.liquidity >= 500 - 1e-10)
+      assert.ok(section.liquidity >= 50 - 1e-10)
   }
   assert.ok(
     plan.proposed.some(
@@ -289,7 +292,7 @@ test('distinguishes missing coverage, zero depth, unsupported fees and stale sna
       kind: 'trade',
       direction: 'quote',
       baseInput: '0',
-      quoteInput: '5',
+      quoteInput: '10',
       maxMove: 2,
     },
   }
@@ -303,7 +306,7 @@ test('distinguishes missing coverage, zero depth, unsupported fees and stale sna
   }
   const empty = {
     ...example,
-    existing: [{ lower: 70, upper: 130, liquidity: 0 }],
+    existing: [{ lower: 60, upper: 160, liquidity: 0 }],
   }
   const emptyResult = await compileContour(request, empty)
   assert.equal(emptyResult.alternatives[0].status, 'infeasible')
@@ -358,14 +361,14 @@ test('tick and amount orientation handles 6/8/18 decimals, and quantization hono
     lower: tickPrice(-60, example),
     upper: tickPrice(60, example),
   }
-  const nearLimit = quantize(example, '9999.9999989', [
+  const nearLimit = quantize(example, '999.9999989', [
     { candidate, liquidity: 1e9 },
   ])
   assert.ok(nearLimit)
-  assert.equal(nearLimit.freeQuoteRaw, '9999999999')
+  assert.equal(nearLimit.freeQuoteRaw, '999999999')
   assert.equal(nearLimit.positions[0].quoteRaw, '1')
   assert.equal(
-    quantize(example, '10000.0000001', [{ candidate, liquidity: 1 }]),
+    quantize(example, '1000.0000001', [{ candidate, liquidity: 1 }]),
     undefined,
   )
   assert.ok(candidatesFor(example, initial).every((r) => r.lower < r.upper))

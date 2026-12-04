@@ -23,20 +23,20 @@ function request() {
       schemaVersion: 2,
       snapshotId: example.id,
       revision: 0,
-      reserve: '4500',
+      reserve: '450',
       ceiling: 2,
       checkpoints: [
         {
           id: 'left',
           price: 75,
-          target: '16800',
+          target: '1680',
           pinned: false,
           tolerance: '0',
         },
         {
           id: 'right',
           price: 125,
-          target: '20400',
+          target: '2040',
           pinned: false,
           tolerance: '0',
         },
@@ -44,12 +44,12 @@ function request() {
       depth: {
         kind: 'trade',
         direction: 'both',
-        baseInput: '20',
-        quoteInput: '2000',
+        baseInput: '0.5',
+        quoteInput: '50',
         maxMove: 2,
       },
     },
-    preferences: { priority: 'payoff', payoffLatitude: '150', unresolved: [] },
+    preferences: { priority: 'payoff', payoffLatitude: '15', unresolved: [] },
   })
 }
 
@@ -139,7 +139,7 @@ test('evaluates independent proposals, a challenge and both selected overlays on
   assert.ok(result.usage.requests <= 12)
   assert.ok(committeeRun.safeParse(result).success)
   for (const plan of result.plans) {
-    assert.ok(plan.freeQuote >= 4500)
+    assert.ok(plan.freeQuote >= 450)
     assert.ok(plan.positions.length <= 2)
     assert.ok(plan.trades.every(({ move }) => move <= 2 + 1e-8))
   }
@@ -174,8 +174,8 @@ test('decides HOLD, asks for CLARIFY, reports binding INFEASIBLE and refuses sta
   const healthy = structuredClone(base)
   healthy.design.checkpoints = []
   assert.ok(healthy.design.depth.kind === 'trade')
-  healthy.design.depth.baseInput = '1'
-  healthy.design.depth.quoteInput = '100'
+  healthy.design.depth.baseInput = '0.1'
+  healthy.design.depth.quoteInput = '10'
   healthy.preferences.payoffLatitude = '0'
   const holding = await run(healthy)
   assert.equal(holding.decision?.kind, 'HOLD')
@@ -195,7 +195,7 @@ test('decides HOLD, asks for CLARIFY, reports binding INFEASIBLE and refuses sta
   assert.equal(absent.usage.requests, 0)
   const short = await run({
     ...base,
-    design: { ...base.design, reserve: '10001' },
+    design: { ...base.design, reserve: '1001' },
   })
   assert.equal(short.decision?.kind, 'INFEASIBLE')
   assert.match(short.decision.explanation, /available quote balance/)
@@ -214,7 +214,7 @@ test('validates inferred fields and keeps them separate from confirmation', asyn
     name: 'Fixture',
     async call() {
       return reply('draft_mandate', {
-        reserve: '6000',
+        reserve: '600',
         ceiling: 2,
         priority: 'reserve',
         unresolved: [
@@ -229,9 +229,9 @@ test('validates inferred fields and keeps them separate from confirmation', asyn
   const draft = await interpretMandate(
     model,
     example,
-    'Keep six thousand QUOTE. We need more depth.',
+    'Keep six hundred USDC. We need more depth.',
   )
-  assert.equal(draft.reserve, '6000')
+  assert.equal(draft.reserve, '600')
   assert.equal(draft.checkpoints, null)
   assert.equal(draft.depth, null)
   assert.equal(draft.unresolved[0]?.field, 'depth')
@@ -253,23 +253,23 @@ test('validates inferred fields and keeps them separate from confirmation', asyn
   )
 })
 
-test('alternate compiler priorities retain pinned payoff tolerances', async () => {
+test('alternate compiler priorities retain pinned payoff tolerances and soft reserveTarget', async () => {
   const design = request().design
   design.depth = { kind: 'none' }
   design.checkpoints[0] = {
     ...design.checkpoints[0],
-    target: '17425',
+    target: '1742.5',
     pinned: true,
-    tolerance: '3',
+    tolerance: '1',
   }
   for (const objective of ['reserve', 'depth'] as const) {
     const result = await compileContour(design, example, {
-      preference: { objective, maxError: 1000 },
+      preference: { objective, maxError: 100 },
     })
     const allocation = result.alternatives[2]
     assert.equal(allocation.status, 'compiled')
-    assert.ok(Math.abs(allocation.checkpoints[0].difference) <= 3 + 1e-8)
-    assert.ok(allocation.freeQuote >= 4500)
+    assert.ok(Math.abs(allocation.checkpoints[0].difference) <= 1 + 1e-8)
+    assert.ok(allocation.freeQuote >= 450)
   }
 })
 

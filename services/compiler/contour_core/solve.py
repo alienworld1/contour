@@ -32,13 +32,20 @@ def amounts_per_liquidity(
     return 1 / root - 1 / np.sqrt(upper), root - np.sqrt(lower)
 
 
-def failure(category: str, reason: str) -> dict[str, str]:
+def failure(
+    category: str,
+    reason: str,
+    diagnosis: dict[str, float | int] | None = None,
+) -> dict[str, object]:
     status = (
         "unavailable"
         if category in {"unsupported", "timeout", "solver"}
         else "infeasible"
     )
-    return dict(status=status, category=category, reason=reason)
+    payload: dict[str, object] = dict(status=status, category=category, reason=reason)
+    if diagnosis:
+        payload["diagnosis"] = diagnosis
+    return payload
 
 
 def overlap(direction: str, lo: float, hi: float, lower: float, upper: float) -> float:
@@ -133,12 +140,16 @@ class Model:
             )
         return x, y
 
-    def constraints(self) -> dict[str, str] | None:
+    def constraints(self) -> dict[str, object] | None:
         if self.reserve > self.quote:
             shortfall = self.reserve - self.quote
             return failure(
                 "assets",
                 f"Reserve exceeds the available quote balance by {shortfall:.10g}. Lower the reserve.",
+                {
+                    "shortfallQuote": float(shortfall),
+                    "maxReserveQuote": float(self.quote),
+                },
             )
         depth = self.study.depth
         if depth.kind == "none":
@@ -219,35 +230,60 @@ class Model:
                 return False
         return True
 
+    def _walk_trade(
+        self,
+        intervals: list[tuple[float, float, float]],
+        direction: str,
+        net: float,
+        lo: float,
+        hi: float,
+    ) -> tuple[float, float] | None:
+        up = direction == "quote"
+        combined = segments(intervals, lo, hi)
+        remaining, out = net, 0.0
+        terminal = self.spot
+        # A zero-liquidity interval does not prove a bounded executable path.
+        # Refuse to produce a trade result if the input must cross such a gap.
+        for a, b, liq in combined if up else reversed(combined):
+            if liq <= 0:
+                return None
+            take = min(remaining, liq * overlap(direction, lo, hi, a, b))
+            root = np.sqrt(a) + take / liq if up else 1 / (1 / np.sqrt(b) + take / liq)
+            terminal = min(b, max(a, root**2))
+            if up:
+                out += liq * overlap("base", a, terminal, a, terminal)
+            else:
+                out += liq * overlap("quote", terminal, b, terminal, b)
+            remaining -= take
+            if remaining <= max(net * 4e-14, 1e-12):
+                break
+        if remaining > max(net * 4e-14, 1e-12):
+            return None
+        return float(terminal), float(out)
+
     def trade_metrics(
         self, intervals: list[tuple[float, float, float]]
     ) -> list[dict] | None:
         metrics = []
+        floor, ceiling = self.basis.domain
         for direction, gross, net, bound, existing in self.trades:
             up = direction == "quote"
             lo, hi = sorted((self.spot, bound))
-            combined = segments(self.existing + intervals, lo, hi)
-            remaining, out = net, 0.0
-            terminal = self.spot
-            # A zero-liquidity interval does not prove a bounded executable path.
-            # Refuse to produce a trade result if the input must cross such a gap.
-            for a, b, liq in combined if up else reversed(combined):
-                if liq <= 0:
-                    return None
-                take = min(remaining, liq * overlap(direction, lo, hi, a, b))
-                root = (
-                    np.sqrt(a) + take / liq if up else 1 / (1 / np.sqrt(b) + take / liq)
-                )
-                terminal = min(b, max(a, root**2))
-                if up:
-                    out += liq * overlap("base", a, terminal, a, terminal)
-                else:
-                    out += liq * overlap("quote", terminal, b, terminal, b)
-                remaining -= take
-                if remaining <= max(net * 4e-14, 1e-12):
-                    break
-            if remaining > max(net * 4e-14, 1e-12):
+            walked = self._walk_trade(self.existing + intervals, direction, net, lo, hi)
+            if walked is None:
                 return None
+            terminal, out = walked
+            hold_lo, hold_hi = (self.spot, ceiling) if up else (floor, self.spot)
+            hold_walked = (
+                self._walk_trade(self.existing, direction, net, hold_lo, hold_hi)
+                if self.covered(hold_lo, hold_hi)
+                else None
+            )
+            hold_move = (
+                abs(hold_walked[0] / self.spot - 1) * 100
+                if hold_walked is not None
+                else None
+            )
             metrics.append(
                 dict(
                     direction=direction,
@@ -260,6 +296,7 @@ class Model:
                     ),
                     terminal=terminal,
                     move=abs(terminal / self.spot - 1) * 100,
+                    holdMove=hold_move,
                     averagePrice=(gross / out if up else out / gross)
                     if out > 0 and gross > 0
                     else None,
@@ -475,6 +512,190 @@ def optimize(
             ]
             * 4,
         }
+
+    diag_deadline = min(deadline - 0.1, monotonic() + 1.0)
+    for size in reversed(CEILINGS):
+        if best[size] is not None:
+            continue
+        diag: dict[str, float | int] = {}
+        higher = next((s for s in CEILINGS if s > size and best[s] is not None), None)
+        if higher is not None:
+            diag["minCeilingNeeded"] = higher
+        if (
+            size > 0
+            and (model.rows or bool(np.any(hard)))
+            and fixed_rows.shape[0] > 0
+            and monotonic() < diag_deadline
+        ):
+            pin_start = 2
+            pin_end = 2 + int(np.sum(hard)) * 2
+            pin_rows = fixed_rows[pin_start:pin_end]
+            pin_bounds = fixed_bounds[pin_start:pin_end]
+            base_diag_rows = np.concatenate((assets, pin_rows))
+            base_diag_bounds = np.r_[asset_bounds, pin_bounds]
+            opts = {
+                "primal_feasibility_tolerance": TOL,
+                "dual_feasibility_tolerance": TOL,
+                "time_limit": max(0.001, diag_deadline - monotonic()),
+            }
+
+            # 1) Quantify quote asset/reserve shortfall keeping depth + pins fixed.
+            best_shortfall: float | None = None
+            quote_slack_col = np.zeros(len(fixed_rows))
+            quote_slack_col[1] = -1.0
+            for support in combinations(range(count), size):
+                if monotonic() >= diag_deadline:
+                    break
+                mat = np.c_[fixed_rows[:, list(support)], quote_slack_col]
+                res = linprog(
+                    np.r_[np.zeros(size), 1.0],
+                    A_ub=mat,
+                    b_ub=fixed_bounds,
+                    bounds=(0, None),
+                    method="highs",
+                    options=opts,
+                )
+                if res.success and np.isfinite(res.x).all():
+                    val = float(max(0.0, res.fun) * model.scale)
+                    if best_shortfall is None or val < best_shortfall:
+                        best_shortfall = val
+            if best_shortfall is not None and best_shortfall > 1e-8:
+                diag["shortfallQuote"] = round(best_shortfall, 8)
+                if best_shortfall <= model.reserve + 1e-8:
+                    diag["maxReserveQuote"] = max(
+                        0.0, round(model.reserve - best_shortfall - 1e-6, 6)
+                    )
+
+            # 2) Quantify achievable liquidity band or terminal movement % within assets + pins.
+            if model.band and monotonic() < diag_deadline:
+                band_raw = np.array([row for row, _ in model.rows]) * model.liq_scale
+                b_scale = max(float(np.max(band_raw, initial=1.0)), 1.0)
+                band_norm = -band_raw / b_scale
+                top = np.c_[base_diag_rows, np.zeros(len(base_diag_rows))]
+                bot = np.c_[band_norm, np.ones(len(band_norm))]
+                full_mat = np.r_[top, bot]
+                full_b = np.r_[base_diag_bounds, np.zeros(len(band_norm))]
+                best_liq: float | None = None
+                for support in combinations(range(count), size):
+                    if monotonic() >= diag_deadline:
+                        break
+                    cols = [*support, count]
+                    res = linprog(
+                        np.r_[np.zeros(size), -1.0],
+                        A_ub=full_mat[:, cols],
+                        b_ub=full_b,
+                        bounds=(0, None),
+                        method="highs",
+                        options=opts,
+                    )
+                    if res.success and np.isfinite(res.x).all():
+                        val = float(max(0.0, -res.fun) * b_scale)
+                        if best_liq is None or val > best_liq:
+                            best_liq = val
+                if best_liq is not None:
+                    diag["achievableBandLiquidity"] = round(best_liq, 6)
+
+            elif model.trades and monotonic() < diag_deadline:
+                floor_p, ceil_p = model.basis.domain
+                current_step = model.study.depth.maxMove / 100.0  # type: ignore[union-attr]
+                max_steps = [0.99]
+                for d, _, _, _, _ in model.trades:
+                    if d == "base":
+                        max_steps.append(
+                            max(current_step, (1 - floor_p / model.spot) * 0.999)
+                        )
+                    else:
+                        max_steps.append(
+                            max(current_step, (ceil_p / model.spot - 1) * 0.999)
+                        )
+                hi_step = min(max_steps)
+
+                def _feasible_at(step_val: float) -> bool:
+                    t_rows, t_bounds = [], []
+                    for d, _, net, _, _ in model.trades:
+                        bnd = model.spot * (
+                            1 - step_val if d == "base" else 1 + step_val
+                        )
+                        lo_s, hi_s = min(bnd, model.spot), max(bnd, model.spot)
+                        if not floor_p <= lo_s < hi_s <= ceil_p or not model.covered(
+                            lo_s, hi_s
+                        ):
+                            return False
+                        ex_cap = sum(
+                            liq * overlap(d, lo_s, hi_s, a, b)
+                            for a, b, liq in model.existing
+                        )
+                        needed_cap = net - ex_cap
+                        coeffs = (
+                            np.array(
+                                [
+                                    overlap(d, lo_s, hi_s, r.lower, r.upper)
+                                    for r in model.candidates
+                                ]
+                            )
+                            * model.liq_scale
+                        )
+                        sc = max(
+                            float(np.max(coeffs, initial=0)), abs(needed_cap), 1e-12
+                        )
+                        t_rows.append(-coeffs / sc)
+                        t_bounds.append(-needed_cap / sc)
+                    comb_mat = np.concatenate(
+                        (base_diag_rows, np.reshape(t_rows, (len(t_rows), count)))
+                    )
+                    comb_b = np.r_[base_diag_bounds, t_bounds]
+                    zeros = np.zeros(size)
+                    for support in combinations(range(count), size):
+                        if monotonic() >= diag_deadline:
+                            return False
+                        res = linprog(
+                            zeros,
+                            A_ub=comb_mat[:, list(support)],
+                            b_ub=comb_b,
+                            bounds=(0, None),
+                            method="highs",
+                            options=opts,
+                        )
+                        if res.success:
+                            return True
+                    return False
+
+                if hi_step > current_step and _feasible_at(hi_step):
+                    lo_s, hi_s = current_step, hi_step
+                    for _ in range(7):
+                        if monotonic() >= diag_deadline:
+                            break
+                        mid_s = (lo_s + hi_s) / 2.0
+                        if _feasible_at(mid_s):
+                            hi_s = mid_s
+                        else:
+                            lo_s = mid_s
+                    achievable_pct = min(99.99, round(hi_s * 100.0 + 0.005, 3))
+                    diag["achievableMovePct"] = achievable_pct
+
+        if diag:
+            existing_failure = failures[size]
+            if isinstance(existing_failure, dict):
+                parts = [str(existing_failure["reason"])]
+                if "maxReserveQuote" in diag:
+                    parts.append(
+                        f"Lower quote reserve to {diag['maxReserveQuote']:.6g} (shortfall {diag['shortfallQuote']:.6g})."
+                    )
+                elif "shortfallQuote" in diag:
+                    parts.append(f"Needs +{diag['shortfallQuote']:.6g} quote tokens.")
+                if "achievableMovePct" in diag:
+                    parts.append(
+                        f"Tightest feasible movement cap: {diag['achievableMovePct']:.4g}%."
+                    )
+                if "achievableBandLiquidity" in diag:
+                    parts.append(
+                        f"Max achievable band liquidity: {diag['achievableBandLiquidity']:.6g}."
+                    )
+                if "minCeilingNeeded" in diag:
+                    parts.append(f"Feasible at {diag['minCeilingNeeded']} positions.")
+                existing_failure["reason"] = " ".join(parts)
+                existing_failure["diagnosis"] = diag
+
     return {"supports": supports, "continuous": best, "failures": failures}
 
 
@@ -552,13 +773,23 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
     for ceiling in CEILINGS:
         possible = [option for option in options if option[1] <= ceiling]
         if not possible:
-            results.append(
-                payload.failures[ceiling]
-                or failure(
-                    "rounding",
-                    "No checked plan at this ceiling still meets all hard requirements after integer rounding and route checks. Change the ceiling or adjust a requirement.",
+            prior_failure = payload.failures[ceiling]
+            if prior_failure is not None:
+                results.append(prior_failure.model_dump(exclude_none=True))
+            else:
+                higher_rounded = [opt[1] for opt in options if opt[1] > ceiling]
+                diag_round: dict[str, float | int] | None = (
+                    {"minCeilingNeeded": min(higher_rounded)}
+                    if higher_rounded
+                    else None
                 )
-            )
+                results.append(
+                    failure(
+                        "rounding",
+                        "No checked plan at this ceiling still meets all hard requirements after integer rounding and route checks. Change the ceiling or adjust a requirement.",
+                        diag_round,
+                    )
+                )
             continue
         minimum = min(option[0] for option in possible)
         near = [

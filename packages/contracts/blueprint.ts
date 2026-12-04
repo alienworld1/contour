@@ -40,8 +40,24 @@ export const blueprint = z.strictObject({
   units: blueprintUnits,
   tokenUnits: z
     .strictObject({
-      base: z.enum(['BASE', 'QUOTE', 'WETH', 'USDC', 'WHBAR', 'SAUCE']),
-      quote: z.enum(['BASE', 'QUOTE', 'WETH', 'USDC', 'WHBAR', 'SAUCE']),
+      base: z.enum([
+        'TOKEN',
+        'BASE',
+        'QUOTE',
+        'WETH',
+        'USDC',
+        'WHBAR',
+        'SAUCE',
+      ]),
+      quote: z.enum([
+        'TOKEN',
+        'BASE',
+        'QUOTE',
+        'WETH',
+        'USDC',
+        'WHBAR',
+        'SAUCE',
+      ]),
     })
     .optional(),
   study: validStudy,

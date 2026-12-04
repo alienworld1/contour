@@ -122,10 +122,36 @@ class RoundedSupport(Wire):
     continuousError: Quantity
 
 
+class Diagnosis(Wire):
+    shortfallQuote: Positive | None = None
+    shortfallBase: Positive | None = None
+    maxReserveQuote: Quantity | None = None
+    achievableMovePct: Positive | None = None
+    achievableBandLiquidity: Quantity | None = None
+    minCeilingNeeded: Annotated[int, Field(ge=0, le=3)] | None = None
+
+
+class Failure(Wire):
+    status: Literal["infeasible", "unavailable"]
+    category: Literal[
+        "geometry",
+        "assets",
+        "liquidity",
+        "resolution",
+        "rounding",
+        "unsupported",
+        "stale",
+        "timeout",
+        "solver",
+    ]
+    reason: str
+    diagnosis: Diagnosis | None = None
+
+
 class EvaluationInput(SolveInput):
     rounded: Annotated[list[RoundedSupport], Field(max_length=93)]
     continuous: Annotated[list[Quantity | None], Field(min_length=4, max_length=4)]
-    failures: Annotated[list[dict[str, str] | None], Field(min_length=4, max_length=4)]
+    failures: Annotated[list[Failure | None], Field(min_length=4, max_length=4)]
 
 
 @asynccontextmanager

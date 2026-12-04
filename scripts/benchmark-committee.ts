@@ -16,16 +16,37 @@ import {
   committeeRequest,
   marketMetric,
 } from '../packages/contracts/committee.ts'
-import {
-  concavity,
-  example,
-  tokenAmount,
-} from '../packages/contracts/compile.ts'
+import { concavity, tokenAmount } from '../packages/contracts/compile.ts'
 import type {
   CommitteeRequest,
   Decision,
 } from '../packages/contracts/committee.ts'
 import type { Plan, Snapshot, Study } from '../packages/contracts/compile.ts'
+
+const example: Snapshot = {
+  provenance: 'synthetic',
+  observedAt: null,
+  balances: 'example',
+  account: null,
+  gas: null,
+  baseIsToken0: true,
+  sqrtPriceX96: '79228162514264337593543950336',
+  feePpm: 3000,
+  tickSpacing: 60,
+  id: 'commons-example-v2',
+  market: 'example',
+  reference: 'Synthetic balances',
+  base: { symbol: 'BASE', decimals: 8, raw: '10000000000' },
+  quote: { symbol: 'QUOTE', decimals: 6, raw: '10000000000' },
+  spot: 100,
+  domain: [70, 130],
+  coverage: null,
+  existing: [
+    { lower: 70, upper: 87, liquidity: 8000 },
+    { lower: 87, upper: 114, liquidity: 18000 },
+    { lower: 114, upper: 130, liquidity: 12000 },
+  ],
+}
 
 const args = parseArgs({
   options: {

@@ -38,11 +38,13 @@ import {
   tickPrice,
 } from './math.ts'
 import {
+  quoteSepoliaPool,
   sepoliaClient as chain,
   sepoliaKey,
   sepoliaPoolId,
   sepoliaSnapshot,
   stateView,
+  v4QuoterAddress,
   v4StateViewAddress,
 } from './pools.ts'
 
@@ -52,7 +54,7 @@ export const positionManager = getAddress(
 export const poolManager = getAddress(
   '0xe03a1074c86cfedd5c142c4f04f1a1536e203543',
 )
-export const quoter = getAddress('0x68afa8b853caa7a2d40b0f6aee5c4dbc147c8244')
+export const quoter = v4QuoterAddress
 export const permit2 = getAddress('0x000000000022d473030f116ddee9f6b43ac78ba3')
 const tokens = [sepoliaKey.currency0, sepoliaKey.currency1] as const
 const symbols = ['USDC', 'WETH']
@@ -91,28 +93,7 @@ export const permitAbi = parseAbi([
 const poolAbi = parseAbi([
   'event ModifyLiquidity(bytes32 indexed id,address indexed sender,int24 tickLower,int24 tickUpper,int256 liquidityDelta,bytes32 salt)',
 ])
-const quoteAbi = parseAbi([
-  'struct PoolKey {address currency0; address currency1; uint24 fee; int24 tickSpacing; address hooks;}',
-  'struct QuoteParams {PoolKey poolKey; bool zeroForOne; uint128 exactAmount; bytes hookData;}',
-  'function quoteExactInputSingle(QuoteParams) returns (uint256 amountOut,uint256 gasEstimate)',
-])
-
-export async function quoteSepolia(
-  blockNumber: bigint,
-  exactAmount: bigint,
-  zeroForOne: boolean,
-) {
-  const {
-    result: [output],
-  } = await chain.simulateContract({
-    address: quoter,
-    abi: quoteAbi,
-    functionName: 'quoteExactInputSingle',
-    blockNumber,
-    args: [{ poolKey: sepoliaKey, zeroForOne, exactAmount, hookData: '0x' }],
-  })
-  return output
-}
+export const quoteSepolia = quoteSepoliaPool
 
 export function amountsInTokenOrder(
   base: string,
