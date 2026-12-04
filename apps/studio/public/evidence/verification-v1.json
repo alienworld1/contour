@@ -275,7 +275,130 @@
         ],
         "operatorEnabled": false
       }
-    ]
+    ],
+    "renderBlueprintTrials": {
+      "method": "Local Docker CPU and memory limits matching the Render Free web service. Five sequential compilations of the same synthetic trade-capacity study were issued with distinct revisions.",
+      "extendedSolveBudget": {
+        "cpu": 0.1,
+        "limitMiB": 512,
+        "readinessMs": 63154,
+        "totalProcessRssKiB": 289708,
+        "memory": "239.5MiB / 512MiB",
+        "planReferences": ["3e54fb138f8b00755db21b5d"],
+        "compilation": [
+          {
+            "elapsedMs": 11005,
+            "solveMs": 10800,
+            "status": "unavailable",
+            "failure": "The compiler timed out while comparing ranges. Try again."
+          },
+          {
+            "elapsedMs": 8198,
+            "solveMs": 8102,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 2805,
+            "solveMs": 2801,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 3092,
+            "solveMs": 2999,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 2700,
+            "solveMs": 2603,
+            "status": "compiled"
+          }
+        ],
+        "operatorAccountStatus": 404,
+        "operatorEnabled": false,
+        "solveBudgetSeconds": 8,
+        "solverWarmup": false
+      },
+      "afterStartupWarmup": {
+        "cpu": 0.1,
+        "limitMiB": 512,
+        "readinessMs": 56472,
+        "totalProcessRssKiB": 290928,
+        "memory": "168.3MiB / 512MiB",
+        "planReferences": ["3e54fb138f8b00755db21b5d"],
+        "compilation": [
+          {
+            "elapsedMs": 11101,
+            "solveMs": 10998,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 395,
+            "solveMs": 295,
+            "status": "unavailable",
+            "failure": "Compiler unavailable. Try compiling again."
+          },
+          {
+            "elapsedMs": 7503,
+            "solveMs": 7498,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 6504,
+            "solveMs": 6500,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 5996,
+            "solveMs": 5900,
+            "status": "compiled"
+          }
+        ],
+        "operatorAccountStatus": 404,
+        "operatorEnabled": false,
+        "solveBudgetSeconds": 8,
+        "solverWarmup": true
+      },
+      "warmupRecheck": {
+        "cpu": 0.1,
+        "limitMiB": 512,
+        "readinessMs": 49827,
+        "totalProcessRssKiB": 292424,
+        "memory": "165.3MiB / 512MiB",
+        "planReferences": ["3e54fb138f8b00755db21b5d"],
+        "compilation": [
+          {
+            "elapsedMs": 8589,
+            "solveMs": 8496,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 5503,
+            "solveMs": 5499,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 7293,
+            "solveMs": 7197,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 5106,
+            "solveMs": 5101,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 4903,
+            "solveMs": 4900,
+            "status": "compiled"
+          }
+        ],
+        "operatorAccountStatus": 404,
+        "operatorEnabled": false,
+        "solveBudgetSeconds": 8,
+        "solverWarmup": true,
+        "compilerTransportErrors": 0
+      }
+    }
   },
   "sepoliaHttpsWallet": {
     "status": "passed",

@@ -1,9 +1,11 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .solve import evaluate, optimize
+from .solve import evaluate, optimize, warm_solver
 
 Amount = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,14})(\.[0-9]{1,18})?$")]
 Raw = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,77})$")]
@@ -126,7 +128,13 @@ class EvaluationInput(SolveInput):
     failures: Annotated[list[dict[str, str] | None], Field(min_length=4, max_length=4)]
 
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    warm_solver()
+    yield
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 @app.get("/healthz")

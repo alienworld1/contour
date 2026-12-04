@@ -1869,6 +1869,109 @@
           "failure": "Provider or compiler unavailable"
         }
       ]
+    },
+    {
+      "measuredAt": "2026-12-04T11:59:13.505Z",
+      "model": "gemini-3.5-flash-lite",
+      "budgets": {
+        "fixedRange": 1,
+        "defaultCompiler": 1,
+        "single": {
+          "modelRequests": 4,
+          "solves": 3
+        },
+        "committee": {
+          "modelRequests": 12,
+          "variantSolves": 7,
+          "runtimeMs": 120000
+        },
+        "maxOutputTokens": 2048
+      },
+      "conditions": "Synthetic frozen studies. Fixed range uses one domain-wide position; all methods use the same balances, checkpoints, reserve, movement and fees. Capital and operation counts are modeled; no transactions submitted. Trade shortfall is worst excess movement in percentage points, band shortfall is liquidity units. Report incorrect selections and omitted live runs.",
+      "rows": [
+        {
+          "case": "depth",
+          "method": "fixed range",
+          "expected": "SELECT",
+          "outcome": "SELECT",
+          "planId": "4acb34586109bb5b07222846",
+          "payoffError": 1634.8162512578529,
+          "quoteReserve": 4500,
+          "marketMetric": 1.8776144604214728,
+          "depthShortfall": 0,
+          "capitalQuoteEquivalent": 9628.723525000001,
+          "prospectiveOperations": 1,
+          "hardConstraintViolation": false,
+          "solves": 1,
+          "correctDecision": true,
+          "elapsedMs": 53,
+          "requests": 0,
+          "input": 0,
+          "output": 0
+        },
+        {
+          "case": "depth",
+          "method": "default compiler",
+          "expected": "SELECT",
+          "outcome": "SELECT",
+          "planId": "3e54fb138f8b00755db21b5d",
+          "payoffError": 9.27611836232245e-7,
+          "quoteReserve": 7094.787602,
+          "marketMetric": 0.9349168676402786,
+          "depthShortfall": 0,
+          "capitalQuoteEquivalent": 11731.400112,
+          "prospectiveOperations": 2,
+          "hardConstraintViolation": false,
+          "solves": 1,
+          "correctDecision": true,
+          "elapsedMs": 242,
+          "requests": 0,
+          "input": 0,
+          "output": 0
+        },
+        {
+          "case": "depth",
+          "method": "single",
+          "repeat": 1,
+          "expected": "SELECT",
+          "outcome": "SELECT",
+          "correctDecision": true,
+          "planId": "3e54fb138f8b00755db21b5d",
+          "payoffError": 9.27611836232245e-7,
+          "quoteReserve": 7094.787602,
+          "marketMetric": 0.9349168676402786,
+          "depthShortfall": 0,
+          "capitalQuoteEquivalent": 11731.400112,
+          "prospectiveOperations": 2,
+          "hardConstraintViolation": false,
+          "requests": 3,
+          "input": 3801,
+          "output": 149,
+          "solves": 2,
+          "elapsedMs": 12577
+        },
+        {
+          "case": "depth",
+          "method": "committee",
+          "repeat": 1,
+          "expected": "SELECT",
+          "outcome": "SELECT",
+          "correctDecision": true,
+          "planId": "3e54fb138f8b00755db21b5d",
+          "payoffError": 9.27611836232245e-7,
+          "quoteReserve": 7094.787602,
+          "marketMetric": 0.9349168676402786,
+          "depthShortfall": 0,
+          "capitalQuoteEquivalent": 11731.400112,
+          "prospectiveOperations": 2,
+          "hardConstraintViolation": false,
+          "requests": 7,
+          "input": 9118,
+          "output": 490,
+          "solves": 2,
+          "elapsedMs": 13008
+        }
+      ]
     }
   ]
 }

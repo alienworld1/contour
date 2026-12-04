@@ -248,7 +248,8 @@ export function useCompilation(
           body: JSON.stringify(submitted),
           signal: AbortSignal.any([
             controller.signal,
-            AbortSignal.timeout(10_000),
+            // The free deployment allows up to 10 s for solve and 4.5 s for evaluation.
+            AbortSignal.timeout(16_000),
           ]),
         })
         if (controller.signal.aborted) return

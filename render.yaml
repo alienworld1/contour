@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: contour-studio
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: CONTOUR_PROFILE
+        value: public
+      - key: CONTOUR_SOLVE_SECONDS
+        value: '8'

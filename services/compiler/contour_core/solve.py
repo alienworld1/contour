@@ -1,4 +1,5 @@
 from itertools import combinations
+from os import environ
 from time import monotonic
 from typing import TYPE_CHECKING
 
@@ -11,6 +12,17 @@ if TYPE_CHECKING:
 
 TOL = 1e-10
 CEILINGS = range(4)
+SOLVE_SECONDS = float(environ.get("CONTOUR_SOLVE_SECONDS", "2.5"))
+if not 2.5 <= SOLVE_SECONDS <= 8:
+    raise ValueError("CONTOUR_SOLVE_SECONDS must be between 2.5 and 8")
+
+
+def warm_solver() -> None:
+    if SOLVE_SECONDS > 2.5:
+        # Keep HiGHS's first-use initialization out of a hosted user's solve budget.
+        result = linprog([1.0], A_ub=[[-1.0]], b_ub=[-1.0], method="highs")
+        if not result.success:
+            raise RuntimeError("The compiler failed its startup solve")
 
 
 def amounts_per_liquidity(
@@ -333,7 +345,7 @@ def optimize(
     supports = []
     best: list[float | None] = [None] * 4
     failures = []
-    deadline = monotonic() + 2.5
+    deadline = monotonic() + SOLVE_SECONDS
     numerical = False
 
     for size in CEILINGS:

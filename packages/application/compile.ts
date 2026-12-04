@@ -28,6 +28,8 @@ import {
 
 const compilerUrl =
   'http://127.0.0.1:' + (process.env.CONTOUR_COMPILER_PORT ?? '8765')
+const solveTimeoutMs =
+  Number(process.env.CONTOUR_SOLVE_SECONDS ?? '2.5') * 1000 + 2000
 const searchResult = z.object({
   supports: z
     .array(
@@ -77,7 +79,7 @@ async function callCompiler(path: string, payload: object) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(4500),
+    signal: AbortSignal.timeout(path === '/solve' ? solveTimeoutMs : 4500),
   })
   if (!response.ok) throw Error('Compiler request failed.')
   return response.json() as Promise<unknown>

@@ -157,9 +157,10 @@
         Four methods shared ten frozen mandates. The Committee held the healthy
         pool and selected plans for thin-pool, reserve, competing-priority and
         resolution cases. It handled impossible, insufficient, ambiguous and
-        stale mandates. Both Committee attempts for the depth-priority case were
-        interrupted. The results include model usage, compiler calls, constraint
-        checks and modeled capital.
+        stale mandates. The depth-priority case selected a plan with no
+        hard-constraint violation on the third attempt. The first two attempts
+        were interrupted. The results include model usage, compiler calls,
+        constraint checks and modeled capital.
         <a href="committee-v1.json">Case-level results and budgets</a>
       </p>
       <p>
@@ -191,10 +192,14 @@
       <h2>Public profile</h2>
       <p>
         The temporary HTTPS preview served Studio and the compiler with operator
-        mode disabled. In local 512 MiB containers, four of five compiles timed
-        out at 0.1 CPU. At 0.25 CPU all five completed and readiness took 17.0
-        seconds. A 32-frame checkpoint drag measured 16.7 ms at p95 in headless
-        Chromium. The 12-run local compiler benchmark measured 212 ms at p95.
+        mode disabled. In the initial local 512 MiB trials, four of five
+        compiles timed out at 0.1 CPU. At 0.25 CPU all five completed. With the
+        Render Blueprint's longer solve budget and startup warmup, the 0.1 CPU
+        container reached readiness in 56.5 seconds and completed four of five
+        compiles, including the first. A second cold start reached readiness in
+        49.8 seconds and completed all five. A 32-frame checkpoint drag measured
+        16.7 ms at p95 in headless Chromium. The 12-run local compiler benchmark
+        measured 212 ms at p95.
         <a href="verification-v1.json">Timing samples and test conditions</a>
       </p>
     </main>
