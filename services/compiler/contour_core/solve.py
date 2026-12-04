@@ -518,9 +518,6 @@ def optimize(
         if best[size] is not None:
             continue
         diag: dict[str, float | int] = {}
-        higher = next((s for s in CEILINGS if s > size and best[s] is not None), None)
-        if higher is not None:
-            diag["minCeilingNeeded"] = higher
         if (
             size > 0
             and (model.rows or bool(np.any(hard)))
@@ -679,20 +676,20 @@ def optimize(
                 parts = [str(existing_failure["reason"])]
                 if "maxReserveQuote" in diag:
                     parts.append(
-                        f"Lower quote reserve to {diag['maxReserveQuote']:.6g} (shortfall {diag['shortfallQuote']:.6g})."
+                        f"Try a quote reserve of {diag['maxReserveQuote']:.6g}. Estimated shortfall: {diag['shortfallQuote']:.6g}."
                     )
                 elif "shortfallQuote" in diag:
-                    parts.append(f"Needs +{diag['shortfallQuote']:.6g} quote tokens.")
+                    parts.append(
+                        f"Estimated quote shortfall: {diag['shortfallQuote']:.6g} tokens."
+                    )
                 if "achievableMovePct" in diag:
                     parts.append(
-                        f"Tightest feasible movement cap: {diag['achievableMovePct']:.4g}%."
+                        f"Estimated movement cap: {diag['achievableMovePct']:.4g}%."
                     )
                 if "achievableBandLiquidity" in diag:
                     parts.append(
-                        f"Max achievable band liquidity: {diag['achievableBandLiquidity']:.6g}."
+                        f"Estimated band liquidity: {diag['achievableBandLiquidity']:.6g}."
                     )
-                if "minCeilingNeeded" in diag:
-                    parts.append(f"Feasible at {diag['minCeilingNeeded']} positions.")
                 existing_failure["reason"] = " ".join(parts)
                 existing_failure["diagnosis"] = diag
 
@@ -773,21 +770,24 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
     for ceiling in CEILINGS:
         possible = [option for option in options if option[1] <= ceiling]
         if not possible:
+            higher_rounded = [opt[1] for opt in options if opt[1] > ceiling]
+            ceiling_diagnosis = (
+                {"minCeilingNeeded": min(higher_rounded)} if higher_rounded else {}
+            )
             prior_failure = payload.failures[ceiling]
             if prior_failure is not None:
-                results.append(prior_failure.model_dump(exclude_none=True))
+                report = prior_failure.model_dump(exclude_none=True)
+                if ceiling_diagnosis:
+                    report["diagnosis"] = (
+                        report.get("diagnosis", {}) | ceiling_diagnosis
+                    )
+                results.append(report)
             else:
-                higher_rounded = [opt[1] for opt in options if opt[1] > ceiling]
-                diag_round: dict[str, float | int] | None = (
-                    {"minCeilingNeeded": min(higher_rounded)}
-                    if higher_rounded
-                    else None
-                )
                 results.append(
                     failure(
                         "rounding",
                         "No checked plan at this ceiling still meets all hard requirements after integer rounding and route checks. Change the ceiling or adjust a requirement.",
-                        diag_round,
+                        ceiling_diagnosis,
                     )
                 )
             continue

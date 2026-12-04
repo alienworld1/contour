@@ -75,6 +75,36 @@ test('boots live-first into Sepolia v4 and falls back cleanly to Local draft whe
   await expect(page.getByTestId('compile-status')).toContainText('Compiled')
 })
 
+test('an explicit market choice wins over a pending startup read', async ({
+  page,
+}) => {
+  let finish: () => void = () => {}
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  await page.route('**/api/snapshot?market=sepolia*', async (route) => {
+    await pending
+    await route
+      .fulfill({ json: { ...example, market: 'sepolia' } })
+      .catch(() => {})
+  })
+  const boot = page.waitForRequest('**/api/snapshot?market=sepolia*')
+  await page.goto('/')
+  await boot
+  const draft = page.getByRole('button', { name: 'Draft', exact: true })
+  const canceled = page.waitForEvent('requestfailed', (request) =>
+    request.url().includes('/api/snapshot?market=sepolia'),
+  )
+  try {
+    await draft.click()
+    await canceled
+    await expect(draft).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('pool-price')).toContainText('TOKEN/USDC')
+  } finally {
+    finish()
+  }
+})
+
 test('edits checkpoints, uses Add point, RangeLanes, Swap Impact, compares ceilings and reverses inventory', async ({
   page,
 }) => {

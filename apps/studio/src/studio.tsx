@@ -199,6 +199,8 @@ export function Studio() {
   const importInput = useRef<HTMLInputElement>(null)
   const userTouchedRef = useRef(false)
   const contextDetailsRef = useRef<HTMLDetailsElement>(null)
+  const bootRequest = useRef<AbortController>(null)
+  const canvasRef = useRef<HTMLElement>(null)
 
   const [history, dispatch] = useReducer(
     historyReducer,
@@ -250,12 +252,24 @@ export function Studio() {
   const [recordedPlanId, setRecordedPlanId] = useState<string>()
   const [recordedCompareId, setRecordedCompareId] = useState<string>()
 
+  const [applied, setApplied] = useState<{
+    plan: Plan
+    revision: number
+    snapshotId: string
+  }>()
+  const appliedPlan =
+    applied?.revision === history.revision && applied.snapshotId === basis.id
+      ? applied.plan
+      : undefined
+
   const compilation = useCompilation(study, history.revision, basis, dragging)
   const currentAlt = compilation.active?.result?.alternatives[study.ceiling]
-  const activePlan = currentAlt?.status === 'compiled' ? currentAlt : undefined
-  const activeFailure =
-    compilation.active?.failure ??
-    (currentAlt?.status === 'infeasible' ? currentAlt : undefined)
+  const activePlan =
+    appliedPlan ?? (currentAlt?.status === 'compiled' ? currentAlt : undefined)
+  const activeFailure = appliedPlan
+    ? undefined
+    : (compilation.active?.failure ??
+      (currentAlt?.status === 'infeasible' ? currentAlt : undefined))
   const previousAlt = compilation.previous?.result?.alternatives[study.ceiling]
   const previousPlan =
     previousAlt?.status === 'compiled' ? previousAlt : undefined
@@ -299,7 +313,7 @@ export function Studio() {
   // Initial mount: restore IndexedDB study or boot live Ethereum Sepolia / Hedera snapshot.
   useEffect(() => {
     const controller = new AbortController()
-    let finished = false
+    bootRequest.current = controller
 
     async function initialize() {
       let saved: SavedStudy | undefined
@@ -308,8 +322,8 @@ export function Studio() {
       } catch {
         // IndexedDB disabled or blocked; continue cleanly.
       }
-      if (controller.signal.aborted) return
       setStorageReady(true)
+      if (controller.signal.aborted) return
 
       const canRestoreSaved =
         Boolean(saved) &&
@@ -374,10 +388,9 @@ export function Studio() {
           controller.signal,
         )
         if (controller.signal.aborted) return
-        finished = true
         setBootingLive(false)
         setLiveBootError(false)
-        applyFreshSnapshot(live, !userTouchedRef.current)
+        if (!userTouchedRef.current) applyFreshSnapshot(live)
       } catch {
         if (controller.signal.aborted) return
         setBootingLive(false)
@@ -389,7 +402,7 @@ export function Studio() {
 
     void initialize()
     return () => {
-      if (!finished) controller.abort()
+      controller.abort()
     }
   }, [
     initialHash.design,
@@ -481,6 +494,8 @@ export function Studio() {
     closePopover = true,
   ) {
     userTouchedRef.current = true
+    bootRequest.current?.abort()
+    setBootingLive(false)
     setLoadingPool(true)
     setPoolMessage('')
     setLiveBootError(false)
@@ -1286,13 +1301,18 @@ export function Studio() {
           className={`studio-grid${committeeOpen ? ' committee-mode' : ''}`}
           data-mobile-view={committeeView}
         >
-          <section className="min-w-0 studio-canvas">
+          <section
+            ref={canvasRef}
+            tabIndex={-1}
+            className="min-w-0 studio-canvas"
+          >
             <Plots
               basis={visibleBasis}
               study={visibleStudy}
               plan={canvasPlan}
               overlays={committeeOverlays}
-              stale={visibleStale || stale}
+              stale={visibleStale || (!activeRecorded && stale)}
+              readOnly={Boolean(activeRecorded)}
               wall={activeRecorded ? undefined : wall}
               problem={activeRecorded ? undefined : activeFailure}
               selected={selected}
@@ -1335,14 +1355,16 @@ export function Studio() {
                   plan={canvasPlan}
                   cursor={cursor}
                 />
-                {!activeRecorded && compilation.active?.result && (
-                  <PlanDetails
-                    basis={visibleBasis}
-                    plan={canvasPlan}
-                    previous={previousPlan}
-                    result={compilation.active.result}
-                  />
-                )}
+                {!activeRecorded &&
+                  !appliedPlan &&
+                  compilation.active?.result && (
+                    <PlanDetails
+                      basis={visibleBasis}
+                      plan={canvasPlan}
+                      previous={previousPlan}
+                      result={compilation.active.result}
+                    />
+                  )}
               </>
             ) : (
               <p className="inventory empty-inventory">
@@ -1572,30 +1594,21 @@ export function Studio() {
                       `Update ${field} in Design mode before reconvening.`,
                     )
                   }}
-                  walletReview={Boolean(executableDesign)}
+                  recorded={Boolean(activeRecorded)}
                   hederaReceipt={activeRecorded?.hederaReceipt}
-                  onApplyPlan={() => {
+                  onApplyPlan={(plan) => {
                     if (activeRecorded) {
-                      applyFreshSnapshot(activeRecorded.basis, false)
-                      dispatch({
-                        type: 'reset',
-                        design: {
-                          name: 'Manual study',
-                          study: activeRecorded.run.request.design,
-                          preferences: activeRecorded.run.request.preferences,
-                        },
-                      })
-                      setActiveRecordedId(undefined)
-                      setCommitteeOpen(false)
+                      setRecordedPlanId(plan.planId)
+                      setRecordedCompareId(undefined)
+                      setCommitteeView('design')
+                      requestAnimationFrame(() => canvasRef.current?.focus())
                       return
                     }
-                    if (!visibleRun) return
-                    dispatch({
-                      type: 'edit',
-                      change: (current) => ({
-                        ...current,
-                        study: visibleRun.request.design,
-                      }),
+                    if (!committeeMatchesCurrent || snapshotExpired) return
+                    setApplied({
+                      plan,
+                      revision: history.revision,
+                      snapshotId: basis.id,
                     })
                     setCommitteeOpen(false)
                   }}
@@ -1610,7 +1623,9 @@ export function Studio() {
                   <p>
                     {basis.balances === 'account'
                       ? 'Account balances'
-                      : basis.reference}
+                      : basis.market === 'sepolia' || basis.market === 'hedera'
+                        ? 'Example balances'
+                        : basis.reference}
                   </p>
                 </div>
                 <dl className="balances">
@@ -1700,6 +1715,11 @@ export function Studio() {
           </div>
         </div>
 
+        {appliedPlan && (
+          <span>
+            Committee plan <code>{appliedPlan.planId.slice(0, 6)}</code>
+          </span>
+        )}
         <CompileStatus
           active={activeFailure}
           plan={activePlan}

@@ -609,39 +609,59 @@
       <section class="card" id="mcp">
         <h2>Compile-Only MCP Tooling</h2>
         <p class="sub">
-          Contour exposes a compile-only MCP server at <code>/mcp</code> with no
-          signing capability.
+          Launch <code>pnpm --silent mcp</code> from the repository root in a
+          stdio MCP client. Pass these arguments to
+          <code>compile_contour</code>.
         </p>
         <button class="btn" id="copy-mcp" type="button">
           Copy JSON request
         </button>
         <pre id="mcp-snippet">
 {
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/call",
-  "params": {
-    "name": "compile_contour",
-    "arguments": {
-      "schemaVersion": 2,
-      "revision": 0,
-      "snapshotId": "commons-draft-v3",
-      "reserve": "400",
-      "ceiling": 3,
-      "checkpoints": [
-        { "id": "p1", "price": 68.8, "target": "1593", "pinned": false, "tolerance": "0" },
-        { "id": "p2", "price": 85.6, "target": "1829", "pinned": false, "tolerance": "0" },
-        { "id": "p3", "price": 121.6, "target": "2178", "pinned": false, "tolerance": "0" },
-        { "id": "p4", "price": 146.8, "target": "2324", "pinned": false, "tolerance": "0" }
-      ],
+  "blueprint": {
+    "version": 1,
+    "name": "Manual study",
+    "units": {
+      "checkpoints": "relative",
+      "reserve": "relative",
+      "trade": "relative"
+    },
+    "tokenUnits": {
+      "base": "BASE",
+      "quote": "QUOTE"
+    },
+    "study": {
+      "reserve": "0.3",
+      "ceiling": 2,
       "depth": {
-        "kind": "trade",
-        "direction": "both",
-        "baseInput": "0.5",
-        "quoteInput": "50",
-        "maxMove": 5
-      }
-    }
+        "kind": "none"
+      },
+      "checkpoints": [
+        {
+          "id": "left",
+          "price": 0.8333333333333334,
+          "target": "0.9",
+          "pinned": false,
+          "tolerance": "0"
+        },
+        {
+          "id": "right",
+          "price": 1.1666666666666667,
+          "target": "1.01",
+          "pinned": false,
+          "tolerance": "0"
+        }
+      ]
+    },
+    "preferences": {
+      "priority": null,
+      "payoffLatitude": "0",
+      "unresolved": []
+    },
+    "selected": "right"
+  },
+  "context": {
+    "kind": "example"
   }
 }</pre>
       </section>

@@ -28,6 +28,7 @@ type Props = {
   plan?: Plan
   overlays?: Overlay[]
   stale: boolean
+  readOnly?: boolean
   wall?: Wall
   problem?: Failure
   selected: string
@@ -58,6 +59,7 @@ export function Plots({
   plan,
   overlays = [],
   stale,
+  readOnly = false,
   wall,
   problem,
   selected,
@@ -617,7 +619,12 @@ export function Plots({
                     }
                     onPointerDown={(event) => {
                       onSelect(point.id)
-                      if (point.pinned || !svg.current || event.button !== 0)
+                      if (
+                        readOnly ||
+                        point.pinned ||
+                        !svg.current ||
+                        event.button !== 0
+                      )
                         return
                       event.preventDefault()
                       event.stopPropagation()
@@ -1129,7 +1136,7 @@ export function Plots({
                     })
                   }
                 >
-                  Set max move to {problem.diagnosis.achievableMovePct}%
+                  Try {problem.diagnosis.achievableMovePct}% max move
                 </button>
               )}
               {problem.diagnosis.achievableBandLiquidity !== undefined && (
@@ -1145,7 +1152,7 @@ export function Plots({
                     })
                   }
                 >
-                  Set band min to{' '}
+                  Try band minimum{' '}
                   {measure.format(
                     Math.floor(problem.diagnosis.achievableBandLiquidity),
                   )}

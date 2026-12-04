@@ -29,7 +29,7 @@ When convened, the Liquidity Committee separates qualitative reasoning from fina
 1. **Snapshot & Mandate Binding**: The server freezes one market snapshot, user hard constraints (minimum quote reserve, pinned checkpoints, max position ceiling `0..3`, capacity limits), and soft tradeoff preferences (`priority`, `payoffLatitude`).
 2. **Independent Agent Sessions**: Two separate Gemini sessions (a treasury-focused **CFO** and an execution-focused **Market Maker**) explore compiler alternatives via typed tool calls (`evaluateVariant`) without permission to edit hard constraints or invent numbers.
 3. **Challenge & Revision Pass**: Each agent inspects the peer proposal's exact compiler metrics (`maxError`, `freeQuote`, swap movement) and may file one revision (`max 2` rounds total).
-4. **Deterministic Chair Selection**: A deterministic TypeScript Chair (`packages/application/committee.ts`) scores verified compiler plans under `payoffLatitude`, selecting `SELECT`, `HOLD` (when adding liquidity does not outperform holding within tolerance), `CLARIFY` (if unresolved mandate conflicts exist), or `INFEASIBLE` (returning binding infeasibility diagnostics).
+4. **Chair Decision**: TypeScript filters compiler plans by the confirmed priority and payoff latitude. The Gemini Chair chooses among eligible plans and the server validates the decision. Contour can select a plan, hold an existing allocation that meets the mandate, ask for clarification, or report infeasibility.
 5. **Offline & Recorded Verification**: For public inspection without API keys, Committee Mode also loads recorded verification sessions backed by real compiler outputs and verified Hedera Testnet transcripts (`apps/studio/public/evidence/recorded-sessions-v1.json`).
 
 ## Hedera Integration & Network Impact
@@ -58,12 +58,11 @@ When convened, the Liquidity Committee separates qualitative reasoning from fina
 
 ## Local Setup
 
-Prerequisites: Node 24+, `pnpm`, Python 3.12+ (`services/compiler/.venv`).
+Prerequisites: Node 24+, `pnpm`, Python 3.12, and `uv`.
 
 ```bash
 pnpm install
-python3 -m venv services/compiler/.venv
-services/compiler/.venv/bin/pip install -e services/compiler
+uv sync --project services/compiler --locked
 pnpm dev
 ```
 
@@ -81,7 +80,7 @@ pnpm test:browser
 
 ## Compile-Only MCP Server
 
-The server exposes a stateless, compile-only MCP endpoint at `/mcp` (`compile_contour`). It never signs transactions or holds user funds. Test calls using the interactive snippet on `/evidence/index.html#mcp`.
+Configure your MCP client to launch `pnpm --silent mcp` from the repository root over stdio. Call `compile_contour` with the parsed blueprint and a context such as `{"kind":"example"}`. [Example tool arguments](https://contour-studio-oceq.onrender.com/evidence/index.html#mcp).
 
 ## Limitations & Scope
 

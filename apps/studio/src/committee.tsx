@@ -554,7 +554,7 @@ export function CommitteeResults({
   select,
   compare,
   clarify,
-  walletReview,
+  recorded,
   hederaReceipt,
   onApplyPlan,
 }: {
@@ -565,7 +565,7 @@ export function CommitteeResults({
   select: (id: string) => void
   compare: (id: string | undefined) => void
   clarify: (field: string) => void
-  walletReview: boolean
+  recorded: boolean
   hederaReceipt?: HederaReceiptEvidence
   onApplyPlan?: (plan: Plan) => void
 }) {
@@ -658,9 +658,6 @@ export function CommitteeResults({
             <div className="toolbar-buttons">
               <span className="plan-ref-tag">
                 Decision plan <code>{result.planId.slice(0, 6)}</code>
-                {result.kind === 'SELECT' && walletReview && !stale
-                  ? ' · Review exact terms before signing'
-                  : ''}
               </span>
               {result.kind === 'SELECT' &&
                 decidedPlan &&
@@ -671,7 +668,7 @@ export function CommitteeResults({
                     className="quiet-action primary-action"
                     onClick={() => onApplyPlan(decidedPlan)}
                   >
-                    Apply to Studio
+                    {recorded ? 'Inspect on canvas' : 'Apply to Studio'}
                   </button>
                 )}
             </div>

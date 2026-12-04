@@ -78,8 +78,8 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
       challenges: [],
       decision: {
         kind: 'SELECT',
-        planId: two.planId,
-        explanation: 'Follows the confirmed payoff priority.',
+        planId: one.planId,
+        explanation: 'Uses one range within the confirmed payoff latitude.',
       },
       message: null,
       usage: { requests: 0, input: 0, output: 0, solves: 1 },
@@ -155,9 +155,17 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
     .poll(() => page.locator('html').evaluate((element) => element.scrollWidth))
     .toBe(360)
 
-  await page.getByRole('button', { name: 'Back to design' }).click()
+  await page.getByRole('radio', { name: 'Design' }).press('ArrowRight')
+  await page.getByRole('button', { name: 'Apply to Studio' }).click()
+  const selected = page.locator('.decision-bar').getByText(/Committee plan/)
+  const decision = run?.decision
+  expect(decision?.kind).toBe('SELECT')
+  if (decision?.kind !== 'SELECT') throw Error('Expected a selected plan.')
+  await expect(selected).toContainText(decision.planId.slice(0, 6))
+  await expect(page.getByTestId('compile-status')).toContainText('1 of 2')
   await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('420')
   await page.getByLabel('Quote reserve minimum').fill('460')
+  await expect(selected).toHaveCount(0)
   await page.getByRole('button', { name: 'Convene Committee' }).click()
   await expect(
     page.getByRole('status').getByText(/mandate or snapshot changed/),
@@ -195,6 +203,12 @@ test('replays recorded Hedera SaucerSwap V2 + HCS session and inspects Evaluated
     })
     .click()
   await expect(page.getByText('Evaluated frontier')).toBeVisible()
+  await page.getByRole('button', { name: 'Inspect on canvas' }).click()
+  await expect(page.locator('.studio-canvas')).toBeFocused()
+  await expect(page.getByTestId('committee-payoff-overlay')).toBeVisible()
+  await expect(
+    page.getByText('Pool snapshot expired. Refresh pool data.'),
+  ).toHaveCount(0)
   await page.getByRole('button', { name: 'Return to active study' }).click()
   await expect(
     page.getByRole('button', { name: 'Return to active study' }),

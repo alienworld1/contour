@@ -95,14 +95,12 @@ def test_infeasibility_diagnosis_reports_shortfalls_ceilings_and_achievable_move
         ),
         candidates,
     )
-    # 0 positions cannot meet 1% move -> needs minCeilingNeeded = 2
-    f_zero = tight_trade["failures"][0]
-    assert isinstance(f_zero, dict)
-    assert f_zero["diagnosis"]["minCeilingNeeded"] == 2
-    # 1 position cannot satisfy BOTH directions simultaneously -> achievable move & ceiling 2
+    # A continuous solve can suggest a looser cap. Ceiling advice needs integer evaluation.
+    assert tight_trade["continuous"][:2] == [None, None]
+    assert tight_trade["continuous"][2] is not None
     f_one = tight_trade["failures"][1]
     assert isinstance(f_one, dict)
-    assert f_one["diagnosis"]["minCeilingNeeded"] == 2
+    assert "minCeilingNeeded" not in f_one["diagnosis"]
     assert f_one["diagnosis"]["achievableMovePct"] > 1.0
 
     # 3. Over-constrained liquidity request gives reserve shortfall & achievable move
