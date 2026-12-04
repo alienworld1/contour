@@ -2,12 +2,14 @@ import {
   BaseError,
   BlockNotFoundError,
   concatHex,
+  createPublicClient,
   encodeAbiParameters,
   encodeFunctionData,
   erc20Abi,
   formatEther,
   formatUnits,
   getAddress,
+  http,
   isAddressEqual,
   keccak256,
   parseAbi,
@@ -20,6 +22,7 @@ import {
   zeroAddress,
 } from 'viem'
 import type { Address, Hex, TransactionReceipt } from 'viem'
+import { sepolia } from 'viem/chains'
 import type { Plan, Snapshot, Study } from '../contracts/compile.ts'
 import type {
   ConfirmedWallet,
@@ -53,6 +56,13 @@ export const quoter = getAddress('0x68afa8b853caa7a2d40b0f6aee5c4dbc147c8244')
 export const permit2 = getAddress('0x000000000022d473030f116ddee9f6b43ac78ba3')
 const tokens = [sepoliaKey.currency0, sepoliaKey.currency1] as const
 const symbols = ['USDC', 'WETH']
+const archiveUrl = process.env.SEPOLIA_ARCHIVE_RPC_URL
+const archive = archiveUrl
+  ? createPublicClient({
+      chain: sepolia,
+      transport: http(archiveUrl, { retryCount: 0, timeout: 6500 }),
+    })
+  : undefined
 const wethBase = {
   base: { symbol: 'WETH', raw: '0', decimals: 18 },
   quote: { symbol: 'USDC', raw: '0', decimals: 6 },
@@ -351,7 +361,7 @@ function isPool(key: Omit<typeof sepoliaKey, 'hooks'> & { hooks: Address }) {
   )
 }
 
-async function readPosition(id: bigint, blockNumber: bigint) {
+async function readPosition(id: bigint, blockNumber: bigint, reader = chain) {
   const at = {
     address: positionManager,
     abi: positionAbi,
@@ -359,9 +369,9 @@ async function readPosition(id: bigint, blockNumber: bigint) {
     blockNumber,
   }
   const [owner, liquidity, [key, info]] = await Promise.all([
-    chain.readContract({ ...at, functionName: 'ownerOf' }),
-    chain.readContract({ ...at, functionName: 'getPositionLiquidity' }),
-    chain.readContract({ ...at, functionName: 'getPoolAndPositionInfo' }),
+    reader.readContract({ ...at, functionName: 'ownerOf' }),
+    reader.readContract({ ...at, functionName: 'getPositionLiquidity' }),
+    reader.readContract({ ...at, functionName: 'getPoolAndPositionInfo' }),
   ])
   if (!isPool(key))
     throw new WalletRefusal('The position belongs to another pool.')
@@ -627,6 +637,7 @@ async function reconcileLiquidity(
   receipt: TransactionReceipt,
   account: Address,
   mint: boolean,
+  reader = chain,
 ): Promise<ConfirmedWallet> {
   const blockNumber = receipt.blockNumber
   const ids = parseEventLogs({
@@ -654,7 +665,7 @@ async function reconcileLiquidity(
       args.id === sepoliaPoolId,
   )
   const [slot, balances, positions] = await Promise.all([
-    chain.readContract({
+    reader.readContract({
       address: v4StateViewAddress,
       abi: stateView,
       functionName: 'getSlot0',
@@ -663,7 +674,7 @@ async function reconcileLiquidity(
     }),
     Promise.all(
       tokens.map((address) =>
-        chain.readContract({
+        reader.readContract({
           address,
           abi: erc20Abi,
           functionName: 'balanceOf',
@@ -675,7 +686,7 @@ async function reconcileLiquidity(
     mint
       ? Promise.all(
           ids.map(async (id) => {
-            const record = await readPosition(id, blockNumber)
+            const record = await readPosition(id, blockNumber, reader)
             if (
               !isAddressEqual(record.owner, account) ||
               !changes.some(
@@ -736,7 +747,7 @@ export async function readWalletReceipt({
   hash,
   call,
 }: WalletReceiptRequest) {
-  if ((await chain.getChainId()) !== 11155111)
+  if ((await chain.getChainId()) !== sepolia.id)
     throw Error('Unexpected receipt network.')
   try {
     const [receipt, transaction] = await Promise.all([
@@ -766,16 +777,33 @@ export async function readWalletReceipt({
     if (receipt.status !== 'success') return { status: 'failed' as const }
     if (call.kind === 'token' || call.kind === 'permit')
       return { status: 'confirmed' as const }
+    const mint = call.kind === 'mint'
     try {
       return {
         status: 'reconciled' as const,
-        result: await reconcileLiquidity(
-          receipt,
-          account,
-          call.kind === 'mint',
-        ),
+        result: await reconcileLiquidity(receipt, account, mint),
       }
     } catch {
+      // The primary RPC can confirm a receipt after pruning its historical state.
+      if (archive) {
+        try {
+          const [network, archivedBlock] = await Promise.all([
+            archive.getChainId(),
+            archive.getBlock({ blockNumber: receipt.blockNumber }),
+          ])
+          if (
+            network === sepolia.id &&
+            archivedBlock.hash === receipt.blockHash
+          ) {
+            return {
+              status: 'reconciled' as const,
+              result: await reconcileLiquidity(receipt, account, mint, archive),
+            }
+          }
+        } catch {
+          // Keep the verified receipt even when neither provider can reconstruct its state.
+        }
+      }
       return { status: 'confirmed' as const }
     }
   } catch (error) {

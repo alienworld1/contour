@@ -45,6 +45,9 @@ const env = {
   OPENBLAS_NUM_THREADS: '1',
   OMP_NUM_THREADS: '1',
 }
+const archiveRpc =
+  env.SEPOLIA_ARCHIVE_RPC_URL ?? localSettings.SEPOLIA_ARCHIVE_RPC_URL
+delete env.SEPOLIA_ARCHIVE_RPC_URL
 const committee = {}
 for (const name of [
   'GEMINI_API_KEY',
@@ -155,7 +158,12 @@ async function run() {
     return
   }
   launch(process.execPath, ['apps/server/index.ts'], {
-    env: { ...env, ...committee, ...agent },
+    env: {
+      ...env,
+      ...committee,
+      ...agent,
+      SEPOLIA_ARCHIVE_RPC_URL: archiveRpc,
+    },
   })
   await ready(gatewayPort)
 
