@@ -12,10 +12,19 @@ import {
   concavity,
   example,
 } from '../../packages/contracts/compile.ts'
-import type { Snapshot } from '../../packages/contracts/compile.ts'
+import type { Plan, Snapshot, Study } from '../../packages/contracts/compile.ts'
 import { liveSnapshot } from '../../packages/protocol/pools.ts'
 import { getAddress, isAddress } from 'viem'
 import { z } from 'zod'
+import {
+  prepareWallet,
+  walletReceiptRequest,
+} from '../../packages/contracts/wallet.ts'
+import {
+  readWalletReceipt,
+  reviewSepolia,
+  WalletRefusal,
+} from '../../packages/protocol/sepolia-wallet.ts'
 
 const app = Fastify({
   bodyLimit: 8192,
@@ -36,6 +45,10 @@ app.get('/healthz', async (_request, reply) => {
 })
 
 const snapshots = new Map<string, Snapshot>()
+const walletPlans = new Map<
+  string,
+  { basis: Snapshot; plan: Plan; study: Study }
+>()
 const liveQuery = z.strictObject({
   market: z.enum(['sepolia', 'hedera']),
   address: z
@@ -114,9 +127,92 @@ app.post(
         return reply
           .code(409)
           .send({ message: 'Pool snapshot expired. Refresh to recompile.' })
-      return await compileContour(body.data, basis)
+      const result = await compileContour(body.data, basis)
+      if (basis.market === 'sepolia' && basis.balances === 'account') {
+        const plan = result.alternatives[body.data.ceiling]
+        if (plan.status === 'compiled' && plan.positions.length) {
+          const key = basis.id + ':' + plan.planId
+          walletPlans.delete(key)
+          walletPlans.set(key, { basis, plan, study: body.data })
+          if (walletPlans.size > 256) {
+            const oldest = walletPlans.keys().next()
+            if (!oldest.done) walletPlans.delete(oldest.value)
+          }
+        }
+      }
+      return result
     } finally {
       compiling -= 1
+    }
+  },
+)
+
+let walletReads = 0
+app.post(
+  '/api/wallet/review',
+  { config: { rateLimit: { max: 24, timeWindow: '1 minute' } } },
+  async (request, reply) => {
+    const body = prepareWallet.safeParse(request.body)
+    if (!body.success)
+      return reply.code(400).send({
+        message: 'Choose a current compiled plan or valid position IDs.',
+      })
+    const { account, kind } = body.data
+    let action
+    if (kind === 'mint') {
+      const design = walletPlans.get(
+        body.data.snapshotId + ':' + body.data.planId,
+      )
+      if (!design || snapshotExpired(design.basis))
+        return reply.code(409).send({
+          message:
+            'The compiled plan expired. Refresh pool data and review again.',
+        })
+      action = { kind, design }
+    } else {
+      action = { kind, ids: body.data.ids }
+    }
+    if (walletReads >= 4)
+      return reply
+        .code(503)
+        .send({ message: 'Sepolia reads are busy. Try again.' })
+    walletReads += 1
+    try {
+      return reply
+        .header('Cache-Control', 'no-store')
+        .send(await reviewSepolia(getAddress(account), action))
+    } catch (error) {
+      return error instanceof WalletRefusal
+        ? reply.code(409).send({ message: error.message })
+        : reply.code(503).send({
+            message:
+              'Sepolia validation or simulation failed. Refresh pool data and try again.',
+          })
+    } finally {
+      walletReads -= 1
+    }
+  },
+)
+
+app.post(
+  '/api/wallet/reconcile',
+  { config: { rateLimit: { max: 24, timeWindow: '1 minute' } } },
+  async (request, reply) => {
+    const body = walletReceiptRequest.safeParse(request.body)
+    if (!body.success)
+      return reply
+        .code(400)
+        .send({ message: 'Enter a valid Sepolia transaction hash.' })
+    try {
+      return reply
+        .header('Cache-Control', 'no-store')
+        .send(await readWalletReceipt(body.data))
+    } catch (error) {
+      return error instanceof WalletRefusal
+        ? reply.code(409).send({ message: error.message })
+        : reply.code(503).send({
+            message: 'Sepolia confirmation is unavailable. Check again.',
+          })
     }
   },
 )

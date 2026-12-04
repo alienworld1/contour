@@ -19,8 +19,12 @@ export function humanPrice(raw: bigint | string, basis: Orientation) {
   )
 }
 
+export function sqrtAtTick(tick: number) {
+  return TickMath.getSqrtRatioAtTick(tick).toString()
+}
+
 export function tickPrice(tick: number, basis: Orientation) {
-  return humanPrice(TickMath.getSqrtRatioAtTick(tick).toString(), basis)
+  return humanPrice(sqrtAtTick(tick), basis)
 }
 
 export function liquidityScale(basis: Orientation) {
@@ -30,7 +34,8 @@ export function liquidityScale(basis: Orientation) {
 export function startingAmounts(
   ticks: Candidate['ticks'],
   raw: bigint,
-  basis: Snapshot,
+  basis: Pick<Snapshot, 'sqrtPriceX96' | 'baseIsToken0'>,
+  roundUp = true,
 ) {
   const lower = TickMath.getSqrtRatioAtTick(ticks[0])
   const upper = TickMath.getSqrtRatioAtTick(ticks[1])
@@ -43,10 +48,20 @@ export function startingAmounts(
         : JSBI.BigInt(spot.toString())
   const liquidity = JSBI.BigInt(raw.toString())
   const first = BigInt(
-    SqrtPriceMath.getAmount0Delta(clamped, upper, liquidity, true).toString(),
+    SqrtPriceMath.getAmount0Delta(
+      clamped,
+      upper,
+      liquidity,
+      roundUp,
+    ).toString(),
   )
   const second = BigInt(
-    SqrtPriceMath.getAmount1Delta(lower, clamped, liquidity, true).toString(),
+    SqrtPriceMath.getAmount1Delta(
+      lower,
+      clamped,
+      liquidity,
+      roundUp,
+    ).toString(),
   )
   return basis.baseIsToken0
     ? ([first, second] as const)

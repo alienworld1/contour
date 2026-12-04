@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  decodeAbiParameters,
+  decodeFunctionData,
+  getAddress,
+  parseAbiParameters,
+} from 'viem'
+import {
   compileResult,
   concavity,
   example,
@@ -23,6 +29,17 @@ import {
   startingAmounts,
   tickPrice,
 } from '../packages/protocol/math.ts'
+
+import {
+  actionsParams,
+  checkFreshMint,
+  mintBatch,
+  poolKeyParam,
+  positionAbi,
+  removeBatch,
+} from '../packages/protocol/sepolia-wallet.ts'
+import { sepoliaKey } from '../packages/protocol/pools.ts'
+import type { ReviewedPosition } from '../packages/contracts/wallet.ts'
 
 const gateway = 'http://127.0.0.1:' + (process.env.PORT ?? '4174')
 const checkpoints = [
@@ -380,7 +397,7 @@ test('tick and amount orientation handles 6/8/18 decimals, and quantization hono
   )
 })
 
-test('rejects malformed external data and does not expose execution routes', async () => {
+test('rejects malformed external data and exposes no server signing route', async () => {
   assert.equal(
     (await post('/api/compile', { ...initial, reserve: 'NaN' })).status,
     400,
@@ -406,6 +423,135 @@ test('rejects malformed external data and does not expose execution routes', asy
     (await fetch(gateway + '/api/snapshot?market=mainnet')).status,
     400,
   )
-  assert.equal((await post('/api/wallet/review', {})).status, 404)
+  assert.equal((await post('/api/wallet/review', {})).status, 400)
+  assert.equal((await post('/api/wallet/sign', {})).status, 404)
   assert.equal((await post('/api/operator/execute', {})).status, 404)
+})
+
+test('wallet calldata keeps exact per-position limits, owner, and settlement within one batch', () => {
+  const owner = getAddress('0x1234567890123456789012345678901234567890')
+  const positions: ReviewedPosition[] = [
+    {
+      id: '100',
+      ticks: [168720, 168780],
+      liquidity: '20004100',
+      amounts: ['100', '67'],
+      limits: ['100', '67'],
+    },
+    {
+      id: '101',
+      ticks: [168780, 168840],
+      liquidity: '18001000',
+      amounts: ['200', '0'],
+      limits: ['200', '0'],
+    },
+  ]
+  const deadline = 1_900_000_000
+  const mint = decodeFunctionData({
+    abi: positionAbi,
+    data: mintBatch(owner, positions, deadline),
+  })
+  assert.equal(mint.functionName, 'modifyLiquidities')
+  assert.equal(mint.args[1], BigInt(deadline))
+  const [mintOps, mintArgs] = decodeAbiParameters(actionsParams, mint.args[0])
+  assert.equal(mintOps, '0x02020d')
+  assert.equal(mintArgs.length, 3)
+  const range = parseAbiParameters(
+    `${poolKeyParam}, int24, int24, uint256, uint128, uint128, address, bytes`,
+  )
+  assert.deepEqual(decodeAbiParameters(range, mintArgs[0]), [
+    sepoliaKey,
+    168720,
+    168780,
+    20004100n,
+    100n,
+    67n,
+    owner,
+    '0x',
+  ])
+  assert.deepEqual(decodeAbiParameters(range, mintArgs[1]), [
+    sepoliaKey,
+    168780,
+    168840,
+    18001000n,
+    200n,
+    0n,
+    owner,
+    '0x',
+  ])
+  assert.deepEqual(
+    decodeAbiParameters(parseAbiParameters('address,address'), mintArgs[2]),
+    [sepoliaKey.currency0, sepoliaKey.currency1],
+  )
+
+  const withdrawal = [
+    { ...positions[0], limits: ['99', '66'] as [string, string] },
+  ]
+  const burn = decodeFunctionData({
+    abi: positionAbi,
+    data: removeBatch(owner, withdrawal, deadline),
+  })
+  assert.equal(burn.functionName, 'modifyLiquidities')
+  assert.equal(burn.args[1], BigInt(deadline))
+  const [burnOps, burnArgs] = decodeAbiParameters(actionsParams, burn.args[0])
+  assert.equal(burnOps, '0x0311')
+  assert.deepEqual(
+    decodeAbiParameters(
+      parseAbiParameters('uint256,uint128,uint128,bytes'),
+      burnArgs[0],
+    ),
+    [100n, 99n, 66n, '0x'],
+  )
+  assert.deepEqual(
+    decodeAbiParameters(
+      parseAbiParameters('address,address,address'),
+      burnArgs[1],
+    ),
+    [sepoliaKey.currency0, sepoliaKey.currency1, owner],
+  )
+})
+
+test('wallet rejects changed pool state, insufficient freshness, and arbitrary removal inputs', async () => {
+  const none = { kind: 'none' } as const
+  assert.doesNotThrow(() => checkFreshMint(example, example, none))
+  assert.throws(
+    () =>
+      checkFreshMint(
+        example,
+        { ...example, sqrtPriceX96: '1', spot: 101 },
+        none,
+      ),
+    /Pool price changed/,
+  )
+  assert.throws(
+    () => checkFreshMint(example, { ...example, feePpm: null }, none),
+    /pool fee changed/,
+  )
+  assert.throws(
+    () =>
+      checkFreshMint(
+        example,
+        { ...example, quote: { ...example.quote, raw: '0' } },
+        none,
+      ),
+    /balance changed/,
+  )
+  assert.throws(
+    () => checkFreshMint(example, example, initial.depth),
+    /Market depth changed/,
+  )
+  const account = '0x1234567890123456789012345678901234567890'
+  const unknown = await post('/api/wallet/review', {
+    kind: 'mint',
+    account,
+    planId: 'a'.repeat(24),
+    snapshotId: 'c42aa744-c2db-48e0-828e-f44662959cf0',
+  })
+  assert.equal(unknown.status, 409)
+  const invalid = await post('/api/wallet/review', {
+    kind: 'remove',
+    account,
+    ids: ['100', '100'],
+  })
+  assert.equal(invalid.status, 400)
 })

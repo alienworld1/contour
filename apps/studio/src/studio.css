@@ -967,11 +967,138 @@ details summary {
 }
 
 @media (max-width: 37.5rem) {
+  .context-control[open] {
+    flex-basis: 100%;
+  }
+
   .context-control form {
-    inset-inline-end: max(-0.25rem, calc((100vw - 23rem) / -4));
+    position: static;
+    width: 100%;
+    margin-block-start: 0.4rem;
   }
 
   .plan-details .data-table {
     font-size: 0.75rem;
   }
+}
+
+.wallet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block: 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+.wallet-activity ul {
+  display: grid;
+  gap: 0.35rem;
+  max-block-size: 12rem;
+  overflow: auto;
+  margin-block-start: 0.4rem;
+}
+
+.wallet-sheet {
+  inset: 0 0 0 auto;
+  margin: 0;
+  inline-size: min(100%, 34rem);
+  block-size: 100dvh;
+  max-block-size: none;
+  max-inline-size: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem;
+  padding-block-end: max(1.25rem, env(safe-area-inset-bottom));
+  background: var(--surface);
+  color: var(--ink);
+  border-inline-start: 1px solid var(--line);
+  font-size: 0.875rem;
+}
+
+.wallet-sheet::backdrop {
+  background: #13181180;
+  overscroll-behavior: contain;
+}
+
+.wallet-sheet h1 {
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.wallet-sheet h2 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.wallet-sheet > p:not(:empty),
+.wallet-sheet > button,
+.wallet-details > *,
+.wallet-progress > * {
+  margin-block: 0.75rem;
+}
+
+.wallet-details dl > div,
+.wallet-progress li {
+  padding-block: 0.48rem;
+  border-block-end: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.wallet-details dt {
+  color: var(--ink-muted);
+}
+
+.wallet-details dd {
+  font-family: var(--mono);
+}
+
+.wallet-details ol {
+  list-style: decimal inside;
+}
+
+.wallet-sheet a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.wallet-progress li > * {
+  display: block;
+  margin-block: 0.25rem;
+}
+
+.wallet-recovery {
+  max-inline-size: 25rem;
+}
+
+.wallet-error {
+  color: var(--persimmon-strong);
+}
+
+.wallet-curve {
+  border-block: 1px solid var(--line);
+  padding-block: 0.6rem;
+}
+
+.wallet-curve .legend li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.wallet-compiled-line,
+.wallet-deployed-line {
+  fill: none;
+  stroke-width: 1.8;
+}
+
+.wallet-compiled-line {
+  stroke: var(--cobalt-strong);
+  stroke-dasharray: 4 3;
+}
+
+.wallet-deployed-line,
+.legend-line.deployed {
+  stroke: var(--positive);
+  border-color: var(--positive);
+  border-block-start: 2px solid var(--positive);
 }

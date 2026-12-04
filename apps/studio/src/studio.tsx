@@ -33,6 +33,8 @@ import {
   useCompilation,
 } from './study.ts'
 import type { Template } from './study.ts'
+import { WalletExecution } from './wallet.tsx'
+import { latestWalletDesign, sepoliaChain, useWallet } from './wallet-state.ts'
 
 function initialTheme() {
   try {
@@ -53,27 +55,41 @@ function templatePreview(index: number) {
 
 export function Studio() {
   const [theme, setTheme] = useState(initialTheme)
-  const [basis, setBasis] = useState(example)
-  const [market, setMarket] = useState<Snapshot['market']>('example')
-  const [address, setAddress] = useState('')
-  const [invert, setInvert] = useState(false)
+  const [restored] = useState(latestWalletDesign)
+  const [basis, setBasis] = useState(restored?.basis ?? example)
+  const [market, setMarket] = useState<Snapshot['market']>(basis.market)
+  const [address, setAddress] = useState(basis.account ?? '')
+  const [invert, setInvert] = useState(
+    basis.market === 'sepolia' && basis.baseIsToken0,
+  )
+  const wallet = useWallet()
   const [loadingPool, setLoadingPool] = useState(false)
   const [poolMessage, setPoolMessage] = useState('')
   const [history, dispatch] = useReducer(
     historyReducer,
     {
-      name: 'The Commons',
-      study: fromTemplate(example, 'The Commons'),
+      name: restored
+        ? (templates.find(({ name }) => name === restored.name)?.name ??
+          'Manual study')
+        : 'The Commons',
+      study: restored?.study ?? fromTemplate(example, 'The Commons'),
     },
     createHistory,
   )
   const { study, name } = history.present
   const [selected, setSelected] = useState('left')
   const [dragging, setDragging] = useState(false)
-  const [cursor, setCursor] = useState(example.spot)
+  const [cursor, setCursor] = useState(basis.spot)
   const presetDialog = useRef<HTMLDialogElement>(null)
   const startDesign = useRef<HTMLButtonElement>(null)
-  const id = useRef(0)
+  const id = useRef(
+    Math.max(
+      0,
+      ...(restored?.study.checkpoints ?? []).map(({ id }) =>
+        /^point-\d+$/.test(id) ? Number(id.slice(6)) : 0,
+      ),
+    ),
+  )
   const expired = useSnapshotAge(basis)
   const compilation = useCompilation(
     study,
@@ -218,7 +234,7 @@ export function Studio() {
     }
   }
 
-  async function openContext() {
+  async function openContext(account = address.trim()) {
     setPoolMessage('')
     if (market === 'example' || market === 'concavity') {
       const next = market === 'example' ? example : concavity
@@ -228,7 +244,7 @@ export function Studio() {
     setLoadingPool(true)
     try {
       const query = new URLSearchParams({ market, invert: String(invert) })
-      if (address.trim()) query.set('address', address.trim())
+      if (account) query.set('address', account)
       const response = await fetch('/api/snapshot?' + query, {
         signal: AbortSignal.timeout(23_000),
       })
@@ -254,17 +270,38 @@ export function Studio() {
     }
   }
 
+  async function connectWallet() {
+    setLoadingPool(true)
+    try {
+      const account = await wallet.connect()
+      if (account) {
+        setAddress(account)
+        await openContext(account)
+      }
+    } finally {
+      setLoadingPool(false)
+    }
+  }
+
   function scrub(price: number) {
     setCursor(Math.min(basis.domain[1], Math.max(basis.domain[0], price)))
   }
 
   const poolPrice = `${measure.format(basis.spot)} ${quote}`
+  const walletBasis =
+    basis.market === 'sepolia' &&
+    !changesContext &&
+    wallet.identity?.chain === sepoliaChain &&
+    Boolean(basis.account) &&
+    basis.account?.toLowerCase() === wallet.identity.account?.toLowerCase()
   const provenance =
     basis.provenance === 'synthetic'
       ? 'Synthetic balances · Evaluation only'
-      : basis.balances === 'account'
-        ? 'Read-only account balances · Evaluation only'
-        : 'Example balances · Evaluation only'
+      : walletBasis
+        ? 'Connected Sepolia wallet'
+        : basis.balances === 'account'
+          ? 'Read-only account balances · Evaluation only'
+          : 'Example balances · Evaluation only'
 
   return (
     <>
@@ -420,6 +457,17 @@ export function Studio() {
                 </label>
                 {live && (
                   <>
+                    {market === 'sepolia' && (
+                      <button
+                        type="button"
+                        className="quiet-action"
+                        onClick={() => void connectWallet()}
+                      >
+                        {walletBasis
+                          ? 'Use connected wallet'
+                          : 'Connect wallet'}
+                      </button>
+                    )}
                     <label className="field">
                       <span>EVM account address (optional)</span>
                       <input
@@ -455,11 +503,22 @@ export function Studio() {
                 </button>
               </fieldset>
               <p aria-live="polite">
-                {loadingPool ? 'Reading pool data' : poolMessage}
+                {loadingPool
+                  ? 'Reading pool data'
+                  : poolMessage || (market === 'sepolia' ? wallet.message : '')}
               </p>
             </form>
           </details>
         </div>
+        <WalletExecution
+          account={wallet.identity?.account}
+          chain={wallet.identity?.chain}
+          design={
+            walletBasis && plan?.positions.length
+              ? { basis, plan, study, name }
+              : undefined
+          }
+        />
         <dialog
           ref={presetDialog}
           className="preset-dialog"

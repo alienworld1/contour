@@ -74,7 +74,7 @@ export const saucerPool = parseAbi([
   'function fee() view returns (uint24)',
 ])
 const provider = { retryCount: 0, timeout: 6500 }
-const eth = createPublicClient({
+export const sepoliaClient = createPublicClient({
   chain: sepolia,
   transport: http(
     process.env.SEPOLIA_RPC_URL ??
@@ -149,7 +149,7 @@ async function collect(
 }
 
 async function holdings(
-  client: typeof eth | typeof hbar,
+  client: typeof sepoliaClient | typeof hbar,
   tokens: readonly [Address, Address],
   account: Address | undefined,
   blockNumber?: bigint,
@@ -273,10 +273,10 @@ function finish(
   })
 }
 
-async function readSepolia(account?: Address) {
+async function readSepolia(account?: Address, includeDepth = true) {
   const [chain, block] = await Promise.all([
-    eth.getChainId(),
-    eth.getBlock({ blockTag: 'latest' }),
+    sepoliaClient.getChainId(),
+    sepoliaClient.getBlock({ blockTag: 'latest' }),
   ])
   if (
     chain !== sepolia.id ||
@@ -290,13 +290,13 @@ async function readSepolia(account?: Address) {
   const view = getContract({
     address: v4StateViewAddress,
     abi: stateView,
-    client: eth,
+    client: sepoliaClient,
   })
   const [[price, tick, protocol, lpFee], active, funds] = await Promise.all([
     view.read.getSlot0([sepoliaPoolId], atBlock),
-    view.read.getLiquidity([sepoliaPoolId], atBlock),
+    includeDepth ? view.read.getLiquidity([sepoliaPoolId], atBlock) : 0n,
     holdings(
-      eth,
+      sepoliaClient,
       [sepoliaKey.currency1, sepoliaKey.currency0],
       account,
       blockNumber,
@@ -304,14 +304,17 @@ async function readSepolia(account?: Address) {
   ])
   if (price === 0n) throw Error('The verified Sepolia pool is uninitialized.')
   const spacing = sepoliaKey.tickSpacing
-  const coverage = await collect(
-    tick,
-    active,
-    spacing,
-    (word) => view.read.getTickBitmap([sepoliaPoolId, word], atBlock),
-    (atTick) => view.read.getTickLiquidity([sepoliaPoolId, atTick], atBlock),
-  )
-  const verified = await eth.getBlock({ blockNumber })
+  const coverage = includeDepth
+    ? await collect(
+        tick,
+        active,
+        spacing,
+        (word) => view.read.getTickBitmap([sepoliaPoolId, word], atBlock),
+        (atTick) =>
+          view.read.getTickLiquidity([sepoliaPoolId, atTick], atBlock),
+      )
+    : null
+  const verified = await sepoliaClient.getBlock({ blockNumber })
   if (verified.hash !== block.hash)
     throw Error('Sepolia changed during the reads.')
   return {
@@ -322,6 +325,7 @@ async function readSepolia(account?: Address) {
     spacing,
     feePpm: lpFee === fee && protocol === 0 ? lpFee : null,
     coverage,
+    blockNumber,
     reference: 'Sepolia block ' + blockNumber,
     observedAt: new Date(Number(block.timestamp) * 1000).toISOString(),
   }
@@ -415,4 +419,16 @@ export async function liveSnapshot(
     await (market === 'sepolia' ? readSepolia(account) : readHedera(account)),
     invert,
   )
+}
+
+export async function sepoliaSnapshot(
+  account: Address,
+  invert: boolean,
+  includeDepth: boolean,
+) {
+  const read = await readSepolia(account, includeDepth)
+  return {
+    basis: finish('sepolia', read, invert),
+    blockNumber: read.blockNumber,
+  }
 }
