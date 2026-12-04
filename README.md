@@ -2,6 +2,8 @@
 
 Contour is a payoff-first studio for concentrated liquidity. Open The Commons, adjust the payoff and reserve, and compare allocations with up to three ranges. Scrub the price to see how the modeled inventory changes.
 
+[Open the public Studio](https://contour-studio-oceq.onrender.com)
+
 ## Run Studio
 
 Use Node.js 24, pnpm 11.25.0, Python 3.12 and uv.

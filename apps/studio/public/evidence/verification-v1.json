@@ -197,7 +197,7 @@
     "p95Ms": 16.7
   },
   "publicProfile": {
-    "availability": "Temporary ngrok HTTPS preview. The browser interstitial applied and the tunnel intermittently dropped connections.",
+    "availability": "Live on Render Free. The earlier temporary HTTPS preview showed an interstitial and intermittently dropped connections.",
     "operatorEnabled": false,
     "operatorAccountRouteStatus": 404,
     "containerTrials": [
@@ -397,6 +397,106 @@
         "solveBudgetSeconds": 8,
         "solverWarmup": true,
         "compilerTransportErrors": 0
+      }
+    },
+    "renderDeployment": {
+      "url": "https://contour-studio-oceq.onrender.com",
+      "commit": "40bd80a862523b6c0ea48e2793c233e662d1a694",
+      "status": "live",
+      "plan": "free",
+      "deployStartedAt": "2026-12-04T12:15:13.367732Z",
+      "instanceDeployStartedAt": "2026-12-04T12:16:24.427Z",
+      "liveAt": "2026-12-04T12:17:10.830941Z",
+      "firstHealthAt": "2026-12-04T12:17:11Z",
+      "measuredStartupMs": 46573,
+      "resourceSamples": {
+        "source": "Render Metrics, service instance, one-minute samples",
+        "memoryBytes": [
+          {
+            "timestamp": "2026-12-04T12:17:00Z",
+            "value": 124542980
+          },
+          {
+            "timestamp": "2026-12-04T12:18:00Z",
+            "value": 171991040
+          }
+        ],
+        "memoryLimitBytes": [
+          {
+            "timestamp": "2026-12-04T12:18:00Z",
+            "value": 536870900
+          }
+        ],
+        "cpuLimit": [
+          {
+            "timestamp": "2026-12-04T12:18:00Z",
+            "value": 0.15
+          }
+        ]
+      },
+      "mcpParity": {
+        "healthMs": 702,
+        "operatorEnabled": false,
+        "operatorAccountStatus": 404,
+        "compileElapsedMs": 4197,
+        "hostedSolveMs": 3723,
+        "independentSolveMs": 257,
+        "toleranceQuote": 1e-8,
+        "references": [
+          "liquidity",
+          "a616b071a6e1f3e93296fe4d",
+          "252c3b479854a913696a303f",
+          "252c3b479854a913696a303f"
+        ]
+      },
+      "browser": {
+        "fixtureRoundTrip": "passed",
+        "malformedAndOversized": "passed",
+        "rebindings": [
+          {
+            "market": "sepolia",
+            "reference": "Sepolia block 12269457",
+            "observedAt": "2026-12-04T12:18:12.000Z",
+            "spot": 46892.79169386425,
+            "planId": "4e233acbc22d5f5a0c59a646",
+            "positionCount": 2,
+            "solveMs": 9602
+          },
+          {
+            "market": "hedera",
+            "reference": "Hedera bracketed reads · 2.5 s",
+            "observedAt": "2026-12-04T12:19:55.319Z",
+            "spot": 48.352511999587215,
+            "planId": "c22def640c67595f7ad789a3",
+            "positionCount": 2,
+            "solveMs": 6846
+          }
+        ],
+        "earlierHederaCompile": "The first hosted attempt returned Compiler unavailable. The isolated browser retry passed."
+      },
+      "sepoliaWallet": {
+        "review": {
+          "review": "ready",
+          "positions": 2,
+          "quoteMaximumRaw": "599654",
+          "next": "token"
+        },
+        "existingTransactionConfirmations": [
+          {
+            "kind": "mint",
+            "hash": "0xdc7eabd7bf575886486b3e3ec995f5a36eb403d9e879aba30c20f2e14ac3c131",
+            "block": "12269329",
+            "status": "confirmed"
+          },
+          {
+            "kind": "remove",
+            "hash": "0x5ccc367792234fd34fd970f34a92ab32cbfbdc395f0d8931c5c4b07592e3a83b",
+            "block": "12269330",
+            "status": "confirmed"
+          }
+        ],
+        "archiveLimitation": "The default Sepolia relay required an archive token for the historical getPoolAndPositionInfo call in a follow-up diagnostic. The hosted API confirmed both receipts and did not reconstruct historical balances or positions.",
+        "newTransactionsSubmitted": 0
       }
     }
   },

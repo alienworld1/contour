@@ -191,15 +191,25 @@
 
       <h2>Public profile</h2>
       <p>
-        The temporary HTTPS preview served Studio and the compiler with operator
-        mode disabled. In the initial local 512 MiB trials, four of five
-        compiles timed out at 0.1 CPU. At 0.25 CPU all five completed. With the
-        Render Blueprint's longer solve budget and startup warmup, the 0.1 CPU
-        container reached readiness in 56.5 seconds and completed four of five
-        compiles, including the first. A second cold start reached readiness in
-        49.8 seconds and completed all five. A 32-frame checkpoint drag measured
-        16.7 ms at p95 in headless Chromium. The 12-run local compiler benchmark
-        measured 212 ms at p95.
+        The Render service reached HTTPS readiness in 46.6 seconds after
+        instance deployment started. A hosted compile took 4.2 seconds
+        end-to-end and matched the independent MCP client. Fresh browser
+        sessions reopened the study on both testnets. Hedera compiled on retry.
+        The public Sepolia wallet reached the two-position review. The service
+        confirmed earlier mint and removal receipts. Its RPC requires archive
+        access to reconstruct the historical positions.
+        <a href="https://contour-studio-oceq.onrender.com">Live Studio</a> ·
+        <a href="verification-v1.json">Render verification</a>
+      </p>
+      <p>
+        In the initial local 512 MiB trials, four of five compiles timed out at
+        0.1 CPU. At 0.25 CPU all five completed. With the Render Blueprint's
+        longer solve budget and startup warmup, the 0.1 CPU container reached
+        readiness in 56.5 seconds and completed four of five compiles, including
+        the first. A second cold start reached readiness in 49.8 seconds and
+        completed all five. A 32-frame checkpoint drag measured 16.7 ms at p95
+        in headless Chromium. The 12-run local compiler benchmark measured 212
+        ms at p95.
         <a href="verification-v1.json">Timing samples and test conditions</a>
       </p>
     </main>
