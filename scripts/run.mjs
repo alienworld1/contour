@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
+import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -12,7 +13,19 @@ const python =
     : '.venv/bin/python')
 const mode = process.argv[2]
 const compilerPort =
-  process.env.CONTOUR_COMPILER_PORT ?? (mode === 'test' ? '18765' : '8765')
+  mode === 'mcp'
+    ? await new Promise((resolve, reject) => {
+        const portProbe = createServer()
+        portProbe.once('error', reject)
+        portProbe.listen(0, '127.0.0.1', () => {
+          const { port } = portProbe.address()
+          portProbe.close((error) =>
+            error ? reject(error) : resolve(String(port)),
+          )
+        })
+      })
+    : (process.env.CONTOUR_COMPILER_PORT ??
+      (mode === 'test' ? '18765' : '8765'))
 const gatewayPort = process.env.PORT ?? (mode === 'test' ? '14174' : '4174')
 const localPath = fileURLToPath(new URL('../.env', import.meta.url))
 const localSettings = existsSync(localPath)
@@ -39,7 +52,8 @@ for (const name of [
   'CONTOUR_COMMITTEE_CODE',
   'CONTOUR_COMMITTEE_DAILY_CALLS',
 ]) {
-  if (mode !== 'test') committee[name] = env[name] ?? localSettings[name] ?? ''
+  if (mode !== 'test' && mode !== 'mcp')
+    committee[name] = env[name] ?? localSettings[name] ?? ''
   delete env[name]
 }
 
@@ -54,10 +68,16 @@ const settings = [
 ]
 const profile = env.CONTOUR_PROFILE ?? localSettings.CONTOUR_PROFILE
 for (const name of settings) {
-  if (mode !== 'test') agent[name] = env[name] ?? localSettings[name] ?? ''
+  if (mode !== 'test' && mode !== 'mcp')
+    agent[name] = env[name] ?? localSettings[name] ?? ''
   delete env[name]
 }
-if (profile !== 'operator' && mode !== 'test' && env.HEDERA_EVM_PRIVATE_KEY)
+if (
+  profile !== 'operator' &&
+  mode !== 'test' &&
+  mode !== 'mcp' &&
+  env.HEDERA_EVM_PRIVATE_KEY
+)
   throw new Error(
     'Keep the smoke signing key out of the public server environment.',
   )
@@ -126,9 +146,14 @@ async function run() {
       compilerPort,
       '--no-access-log',
     ],
-    { cwd: project },
+    { cwd: project, ...(mode === 'mcp' && { stdio: ['ignore', 2, 2] }) },
   )
   await ready(compilerPort)
+  if (mode === 'mcp') {
+    const mcp = launch(process.execPath, ['apps/server/mcp.ts'], {}, false)
+    mcp.once('exit', () => stop())
+    return
+  }
   launch(process.execPath, ['apps/server/index.ts'], {
     env: { ...env, ...committee, ...agent },
   })
@@ -144,6 +169,7 @@ async function run() {
         'tests/compile.test.ts',
         'tests/committee.test.ts',
         'tests/agent.test.ts',
+        'tests/blueprint.test.ts',
       ],
       {},
       false,

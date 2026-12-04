@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Contour evidence</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#f3f0e6, #202520);
+        --ink: light-dark(#252824, #ebede3);
+        --rule: light-dark(#85897d, #818b7e);
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          1rem/1.55 system-ui,
+          sans-serif;
+      }
+      body {
+        max-width: 54rem;
+        margin: 0 auto;
+        padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
+      }
+      h1,
+      h2 {
+        line-height: 1.2;
+      }
+      h1 {
+        font-size: clamp(1.75rem, 5vw, 2.25rem);
+        margin-bottom: 0.4rem;
+      }
+      h2 {
+        margin-top: 2rem;
+        font-size: 1.3rem;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 0.15em;
+      }
+      a:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      table {
+        border-collapse: collapse;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        border-bottom: 1px solid var(--rule);
+        padding: 0.4rem 0.6rem;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <a href="/">Back to Studio</a>
+      <h1>Contour evidence</h1>
+      <p>
+        Recorded on 4 December 2026. Amounts refer to synthetic fixtures or
+        testnet activity.
+      </p>
+    </header>
+    <main>
+      <h2>Allocation and capital</h2>
+      <p>
+        The same fixture starts with 100 base, 10,000 quote and a 4,500 quote
+        reserve. The compiler used the same checkpoints, trade sizes, 0.30% fee
+        and movement limit for every ceiling.
+      </p>
+      <div
+        class="scroll"
+        role="region"
+        aria-label="Allocation comparison"
+        tabindex="0"
+      >
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Allocation</th>
+              <th scope="col">Max error<br />quote</th>
+              <th scope="col">Free reserve<br />quote</th>
+              <th scope="col">Committed capital<br />quote equivalent</th>
+              <th scope="col">Price move<br />base / quote input</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Hold</th>
+              <td>2,100</td>
+              <td>10,000</td>
+              <td>0</td>
+              <td>0.221% / 0.222%</td>
+            </tr>
+            <tr>
+              <th scope="row">Single range</th>
+              <td>700</td>
+              <td>10,000</td>
+              <td>5,884.125</td>
+              <td>0.221% / 0.059%</td>
+            </tr>
+            <tr>
+              <th scope="row">Two ranges</th>
+              <td>&lt;0.000001</td>
+              <td>7,094.788</td>
+              <td>11,731.400</td>
+              <td>0.094% / 0.043%</td>
+            </tr>
+            <tr>
+              <th scope="row">Two ranges, matched capital</th>
+              <td>1,046.702</td>
+              <td>8,542.831</td>
+              <td>5,884.125</td>
+              <td>0.132% / 0.072%</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        At matched capital, the single range fit the checkpoints more closely.
+        The two-range shape cushioned base input more. The test rescaled the
+        selected shapes and re-evaluated the rounded amounts.
+        <a href="allocation-v1.json">Inputs, ranges and full measurements</a>
+      </p>
+
+      <h2>Market depth and price tracking</h2>
+      <p>
+        On Sepolia, at the same starting price and 0.30% fee, 0.0004 WETH quoted
+        17.988658 USDC before adding two ranges and 17.989536 USDC after. Router
+        simulations measured terminal movement of 7.4716% and 7.4268%. A
+        four-swap walk crossed both ranges. Withdrawal settled
+        0.000014210284084251 WETH of modeled principal plus 0.000000042759129641
+        WETH of accrued fees. Studio minted and removed positions 42925 and
+        42926 through the HTTPS preview.
+        <a
+          href="https://sepolia.etherscan.io/tx/0xdc7eabd7bf575886486b3e3ec995f5a36eb403d9e879aba30c20f2e14ac3c131"
+          >Mint receipt</a
+        >
+        ·
+        <a
+          href="https://sepolia.etherscan.io/tx/0x5ccc367792234fd34fd970f34a92ab32cbfbdc395f0d8931c5c4b07592e3a83b"
+          >Removal receipt</a
+        >
+      </p>
+
+      <h2>Committee</h2>
+      <p>
+        Four methods shared ten frozen mandates. The Committee held the healthy
+        pool and selected plans for thin-pool, reserve, competing-priority and
+        resolution cases. It handled impossible, insufficient, ambiguous and
+        stale mandates. Both Committee attempts for the depth-priority case were
+        interrupted. The results include model usage, compiler calls, constraint
+        checks and modeled capital.
+        <a href="committee-v1.json">Case-level results and budgets</a>
+      </p>
+      <p>
+        On Hedera Testnet, the Committee selected a two-range plan and the
+        operator minted SaucerSwap V2 serials 503 and 504. Mirror Node confirms
+        the outcome record references the decision payload hash.
+        <a
+          href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/6"
+          >HCS decision</a
+        >
+        ·
+        <a
+          href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/7"
+          >HCS outcome</a
+        >
+      </p>
+
+      <h2>Blueprints and MCP</h2>
+      <p>
+        A fresh Chromium session opened the same blueprint and compiled it from
+        live Sepolia and Hedera Testnet pool reads with example balances. An
+        independent stdio client matched Studio's frozen plan references, ticks
+        and raw position amounts. The curve comparison allowed 0.00000001 quote
+        units per point.
+        <a href="portability.contour" download>Sample blueprint</a> ·
+        <a href="verification-v1.json">Observed results</a>
+      </p>
+
+      <h2>Public profile</h2>
+      <p>
+        The temporary HTTPS preview served Studio and the compiler with operator
+        mode disabled. In local 512 MiB containers, four of five compiles timed
+        out at 0.1 CPU. At 0.25 CPU all five completed and readiness took 17.0
+        seconds. A 32-frame checkpoint drag measured 16.7 ms at p95 in headless
+        Chromium. The 12-run local compiler benchmark measured 212 ms at p95.
+        <a href="verification-v1.json">Timing samples and test conditions</a>
+      </p>
+    </main>
+  </body>
+</html>

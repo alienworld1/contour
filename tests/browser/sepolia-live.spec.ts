@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 import { expect, test } from '@playwright/test'
+import type { Locator } from '@playwright/test'
 import {
   createWalletClient,
   decodeAbiParameters,
@@ -188,12 +189,35 @@ test('mints two Studio ranges, reconciles them, compares the market, and removes
 
   const resume = txHash.optional().parse(process.env.CONTOUR_SEPOLIA_MINT)
   const sheet = page.getByRole('dialog')
+  async function signReviewed(button: Locator) {
+    const startingCount = hashes.length
+    const changed = sheet
+      .getByRole('status')
+      .filter({ hasText: /Review again\.|Review the fresh values\./ })
+    for (let retry = 0; retry < 4; retry++) {
+      await button.click()
+      await expect
+        .poll(
+          async () =>
+            hashes.length > startingCount || (await changed.isVisible()),
+          {
+            timeout: 25_000,
+          },
+        )
+        .toBe(true)
+      if (hashes.length > startingCount) return
+      // Signing requires a fresh explicit action after a higher fee or changed preview.
+      // The injected test wallet still checks the cumulative fee and token limits.
+      console.log('Live Studio refreshed the review before signing.')
+    }
+    throw Error('The live wallet review changed four times before submission.')
+  }
   async function removePositions() {
     await sheet.getByRole('button', { name: 'Remove all positions' }).click()
     await expect(sheet.getByText('Minimum withdrawal')).toBeVisible({
       timeout: 30_000,
     })
-    await sheet.getByRole('button', { name: 'Sign removal' }).click()
+    await signReviewed(sheet.getByRole('button', { name: 'Sign removal' }))
     await expect(sheet.getByText(/Burned positions #/)).toBeVisible({
       timeout: 80_000,
     })
@@ -355,17 +379,49 @@ test('mints two Studio ranges, reconciles them, compares the market, and removes
   )
   const approve = sheet.getByRole('button', { name: 'Approve in wallet' })
   const sign = sheet.getByRole('button', { name: 'Sign deployment' })
+  const rpcStillPending = sheet.getByText(
+    'A wallet transaction is already pending.',
+    { exact: false },
+  )
+  const reviewNext = sheet.getByRole('button', { name: 'Review next step' })
   await page.getByRole('button', { name: 'Review', exact: true }).click()
   for (let i = 0; i < 3; i++) {
+    // A relay can briefly report different pending and mined nonces after an approval confirms.
+    // Retry the read-only review and keep the same signing limits.
+    for (let retry = 0; retry < 2; retry++) {
+      await expect(approve.or(sign).or(rpcStillPending)).toBeVisible({
+        timeout: 30_000,
+      })
+      if (!(await rpcStillPending.isVisible())) break
+      await expect
+        .poll(
+          async () => {
+            const [mined, pending] = await Promise.all([
+              sepoliaClient.getTransactionCount({
+                address: account.address,
+                blockTag: 'latest',
+              }),
+              sepoliaClient.getTransactionCount({
+                address: account.address,
+                blockTag: 'pending',
+              }),
+            ])
+            return mined === pending
+          },
+          { timeout: 25_000 },
+        )
+        .toBe(true)
+      await reviewNext.click()
+    }
     await expect(approve.or(sign)).toBeVisible({ timeout: 30_000 })
     if (await sign.isVisible()) break
-    await approve.click()
+    await signReviewed(approve)
     await expect(
       sheet.getByText('Confirmed', { exact: true }).nth(i),
     ).toBeVisible({ timeout: 70_000 })
-    await sheet.getByRole('button', { name: 'Review next step' }).click()
+    await reviewNext.click()
   }
-  await sign.click()
+  await signReviewed(sign)
   await expect(sheet.getByRole('link', { name: /Position #/ })).toHaveCount(2, {
     timeout: 75_000,
   })

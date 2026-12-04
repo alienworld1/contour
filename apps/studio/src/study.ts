@@ -12,6 +12,11 @@ import type {
   Snapshot,
   Study,
 } from '../../../packages/contracts/compile.ts'
+import type {
+  Blueprint,
+  BlueprintUnits,
+} from '../../../packages/contracts/blueprint.ts'
+import type { Preferences } from '../../../packages/contracts/committee.ts'
 
 export const measure = new Intl.NumberFormat('en', { maximumFractionDigits: 8 })
 export const compact = new Intl.NumberFormat('en', {
@@ -126,8 +131,14 @@ export function fromTemplate(basis: Snapshot, name: Template): Study {
   }
 }
 
-export type Design = { name: Template; study: Study }
-type History = {
+export type Design = {
+  name: Template
+  study: Study
+  preferences: Preferences
+  units?: BlueprintUnits
+  source?: Blueprint
+}
+export type History = {
   past: Design[]
   present: Design
   future: Design[]
@@ -137,6 +148,7 @@ type History = {
 type Action =
   | { type: 'edit'; change: (current: Design) => Design; key?: string }
   | { type: 'reset'; design: Design }
+  | { type: 'restore'; history: Pick<History, 'past' | 'present' | 'future'> }
   | { type: 'undo' | 'redo' | 'retry' | 'endEdit' }
 
 export function createHistory(design: Design): History {
@@ -157,6 +169,8 @@ export function historyReducer(state: History, action: Action): History {
     }
     case 'reset':
       return { ...createHistory(action.design), revision }
+    case 'restore':
+      return { ...action.history, revision }
     case 'undo': {
       const previous = state.past.at(-1)
       return previous

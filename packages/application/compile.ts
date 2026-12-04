@@ -7,6 +7,7 @@ import {
   failure,
   tickRange,
   plan as compiledPlan,
+  snapshotMaxAgeMs,
 } from '../contracts/compile.ts'
 import type {
   CompileRequest,
@@ -46,7 +47,6 @@ const alternatives = z.tuple([
   alternative,
   alternative,
 ])
-const timeoutMs = 240_000
 
 export type CompileOptions = {
   fixedRange?: boolean
@@ -55,7 +55,8 @@ export type CompileOptions = {
 
 export function snapshotExpired(basis: Snapshot, now = Date.now()) {
   return (
-    basis.observedAt !== null && now - Date.parse(basis.observedAt) >= timeoutMs
+    basis.observedAt !== null &&
+    now - Date.parse(basis.observedAt) >= snapshotMaxAgeMs
   )
 }
 

@@ -1,0 +1,339 @@
+{
+  "version": 1,
+  "measuredAt": "2026-12-04T11:41:10.715Z",
+  "basis": {
+    "provenance": "synthetic",
+    "observedAt": null,
+    "balances": "example",
+    "account": null,
+    "gas": null,
+    "baseIsToken0": true,
+    "sqrtPriceX96": "79228162514264337593543950336",
+    "feePpm": 3000,
+    "tickSpacing": 60,
+    "id": "commons-example-v2",
+    "market": "example",
+    "reference": "Synthetic balances",
+    "base": {
+      "symbol": "BASE",
+      "decimals": 8,
+      "raw": "10000000000"
+    },
+    "quote": {
+      "symbol": "QUOTE",
+      "decimals": 6,
+      "raw": "10000000000"
+    },
+    "spot": 100,
+    "domain": [70, 130],
+    "coverage": null,
+    "existing": [
+      {
+        "lower": 70,
+        "upper": 87,
+        "liquidity": 8000
+      },
+      {
+        "lower": 87,
+        "upper": 114,
+        "liquidity": 18000
+      },
+      {
+        "lower": 114,
+        "upper": 130,
+        "liquidity": 12000
+      }
+    ]
+  },
+  "request": {
+    "reserve": "4500",
+    "checkpoints": [
+      {
+        "id": "low",
+        "price": 75,
+        "target": "16800",
+        "pinned": false,
+        "tolerance": "0"
+      },
+      {
+        "id": "high",
+        "price": 125,
+        "target": "20400",
+        "pinned": false,
+        "tolerance": "0"
+      }
+    ],
+    "ceiling": 3,
+    "depth": {
+      "kind": "trade",
+      "direction": "both",
+      "baseInput": "2",
+      "quoteInput": "200",
+      "maxMove": 2
+    },
+    "schemaVersion": 2,
+    "revision": 0,
+    "snapshotId": "commons-example-v2"
+  },
+  "candidateLibrary": [
+    {
+      "ticks": [-3600, -2820],
+      "lower": 69.76888835207608,
+      "upper": 75.42843191580457
+    },
+    {
+      "ticks": [-3600, 0],
+      "lower": 69.76888835207608,
+      "upper": 100
+    },
+    {
+      "ticks": [-3600, 2640],
+      "lower": 69.76888835207608,
+      "upper": 130.21110094679156
+    },
+    {
+      "ticks": [-2880, -180],
+      "lower": 74.97723881639777,
+      "upper": 98.21619162447021
+    },
+    {
+      "ticks": [-240, 0],
+      "lower": 97.6286881223367,
+      "upper": 100
+    },
+    {
+      "ticks": [-240, 240],
+      "lower": 97.6286881223367,
+      "upper": 102.42890888249143
+    },
+    {
+      "ticks": [0, 240],
+      "lower": 100,
+      "upper": 102.42890888249143
+    },
+    {
+      "ticks": [0, 2640],
+      "lower": 100,
+      "upper": 130.21110094679156
+    }
+  ],
+  "allocation": {
+    "hold": {
+      "planId": "4d77263fbdc2afde9b407d6d",
+      "maxError": 2100,
+      "freeQuote": 10000,
+      "capitalQuote": 0,
+      "positions": [],
+      "trades": [
+        {
+          "direction": "base",
+          "input": 2,
+          "fee": 0.006000000000000005,
+          "existingCapacity": 18.274580193979347,
+          "proposedCapacity": 0,
+          "terminal": 99.77881205290451,
+          "move": 0.2211879470954914,
+          "averagePrice": 99.58967676918574
+        },
+        {
+          "direction": "quote",
+          "input": 200,
+          "fee": 0.5999999999999943,
+          "existingCapacity": 1791.0888905174031,
+          "proposedCapacity": 0,
+          "terminal": 100.22167827271606,
+          "move": 0.22167827271606377,
+          "averagePrice": 100.41201381922977
+        }
+      ]
+    },
+    "single": {
+      "planId": "927d211bca0067786f401872",
+      "maxError": 699.9999995034996,
+      "freeQuote": 10000,
+      "capitalQuote": 5884.125143000001,
+      "positions": [
+        {
+          "ticks": [0, 240],
+          "lower": 100,
+          "upper": 102.42890888249143,
+          "liquidity": 49331.6225029,
+          "liquidityRaw": "493316225029",
+          "baseRaw": "5884125143",
+          "quoteRaw": "0"
+        }
+      ],
+      "trades": [
+        {
+          "direction": "base",
+          "input": 2,
+          "fee": 0.006000000000000005,
+          "existingCapacity": 18.274580193979347,
+          "proposedCapacity": 0,
+          "terminal": 99.77881205290451,
+          "move": 0.2211879470954914,
+          "averagePrice": 99.58967676918574
+        },
+        {
+          "direction": "quote",
+          "input": 200,
+          "fee": 0.5999999999999943,
+          "existingCapacity": 1791.0888905174031,
+          "proposedCapacity": 4908.740056452362,
+          "terminal": 100.0592379979441,
+          "move": 0.0592379979440949,
+          "averagePrice": 100.33060643316263
+        }
+      ]
+    },
+    "multi": {
+      "planId": "a1d0be4709652596ae305fe4",
+      "maxError": 9.27611836232245e-7,
+      "freeQuote": 7094.787602,
+      "capitalQuote": 11731.400112,
+      "positions": [
+        {
+          "ticks": [-240, 0],
+          "lower": 97.6286881223367,
+          "upper": 100,
+          "liquidity": 24356.8649249,
+          "liquidityRaw": "243568649249",
+          "baseRaw": "0",
+          "quoteRaw": "2905212398"
+        },
+        {
+          "ticks": [0, 240],
+          "lower": 100,
+          "upper": 102.42890888249143,
+          "liquidity": 73997.4337544,
+          "liquidityRaw": "739974337544",
+          "baseRaw": "8826187714",
+          "quoteRaw": "0"
+        }
+      ],
+      "trades": [
+        {
+          "direction": "base",
+          "input": 2,
+          "fee": 0.006000000000000005,
+          "existingCapacity": 18.274580193979347,
+          "proposedCapacity": 24.728415630222653,
+          "terminal": 99.90591405488334,
+          "move": 0.09408594511666202,
+          "averagePrice": 99.65308711916687
+        },
+        {
+          "direction": "quote",
+          "input": 200,
+          "fee": 0.5999999999999943,
+          "existingCapacity": 1791.0888905174031,
+          "proposedCapacity": 7363.110084683519,
+          "terminal": 100.04335373311095,
+          "move": 0.043353733110951254,
+          "averagePrice": 100.3226424449978
+        }
+      ]
+    }
+  },
+  "matchedCapital": {
+    "targetQuote": 5884.125143000001,
+    "toleranceQuote": 0.00001,
+    "method": "Rescaled selected shapes, then re-quantized and re-evaluated under the original mandate.",
+    "single": {
+      "planId": "927d211bca0067786f401872-matched",
+      "maxError": 699.9999994945538,
+      "freeQuote": 10000,
+      "capitalQuote": 5884.125143000001,
+      "positions": [
+        {
+          "ticks": [0, 240],
+          "lower": 100,
+          "upper": 102.42890888249143,
+          "liquidity": 49331.6225028,
+          "liquidityRaw": "493316225028",
+          "baseRaw": "5884125143",
+          "quoteRaw": "0"
+        }
+      ],
+      "trades": [
+        {
+          "direction": "base",
+          "input": 2,
+          "fee": 0.006000000000000005,
+          "existingCapacity": 18.274580193979347,
+          "proposedCapacity": 0,
+          "terminal": 99.77881205290451,
+          "move": 0.2211879470954914,
+          "averagePrice": 99.58967676918574
+        },
+        {
+          "direction": "quote",
+          "input": 200,
+          "fee": 0.5999999999999943,
+          "existingCapacity": 1791.0888905174031,
+          "proposedCapacity": 4908.7400564424115,
+          "terminal": 100.0592379979442,
+          "move": 0.05923799794418372,
+          "averagePrice": 100.3306064331432
+        }
+      ]
+    },
+    "multi": {
+      "planId": "a1d0be4709652596ae305fe4-matched",
+      "maxError": 1046.7017842543828,
+      "freeQuote": 8542.830936,
+      "capitalQuote": 5884.125142999999,
+      "positions": [
+        {
+          "ticks": [-240, 0],
+          "lower": 97.6286881223367,
+          "upper": 100,
+          "liquidity": 12216.6868352,
+          "liquidityRaw": "122166868352",
+          "baseRaw": "0",
+          "quoteRaw": "1457169064"
+        },
+        {
+          "ticks": [0, 240],
+          "lower": 100,
+          "upper": 102.42890888249143,
+          "liquidity": 37114.9356689,
+          "liquidityRaw": "371149356689",
+          "baseRaw": "4426956079",
+          "quoteRaw": "0"
+        }
+      ],
+      "trades": [
+        {
+          "direction": "base",
+          "input": 2,
+          "fee": 0.006000000000000005,
+          "existingCapacity": 18.274580193979347,
+          "proposedCapacity": 12.403045737477452,
+          "terminal": 99.86815047034419,
+          "move": 0.1318495296558142,
+          "averagePrice": 99.63425132997894
+        },
+        {
+          "direction": "quote",
+          "input": 200,
+          "fee": 0.5999999999999943,
+          "existingCapacity": 1791.0888905174031,
+          "proposedCapacity": 3693.1193860463827,
+          "terminal": 100.07237097094774,
+          "move": 0.0723709709477438,
+          "averagePrice": 100.33719051244914
+        }
+      ]
+    }
+  },
+  "runtime": {
+    "node": "v24.22.3",
+    "processor": "AMD Ryzen 9 8945HS w/ Radeon 780M Graphics",
+    "platform": "linux",
+    "architecture": "x64",
+    "sampleMs": [195, 198, 201, 203, 204, 205, 205, 206, 207, 207, 209, 212],
+    "p50Ms": 205,
+    "p95Ms": 212
+  }
+}

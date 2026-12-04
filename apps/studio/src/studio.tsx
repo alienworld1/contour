@@ -1,9 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import {
-  concavity,
   example,
   holdValue,
-  snapshot,
   tokenAmount,
 } from '../../../packages/contracts/compile.ts'
 import type {
@@ -11,6 +9,12 @@ import type {
   Snapshot,
   Study,
 } from '../../../packages/contracts/compile.ts'
+import {
+  bindBlueprint,
+  createBlueprint,
+  emptyPreferences,
+} from '../../../packages/contracts/blueprint.ts'
+import type { Blueprint } from '../../../packages/contracts/blueprint.ts'
 import { checkpointWall } from '../../../packages/contracts/geometry.ts'
 import { committeeRequest } from '../../../packages/contracts/committee.ts'
 import type { Preferences } from '../../../packages/contracts/committee.ts'
@@ -43,6 +47,15 @@ import {
   useCompilation,
 } from './study.ts'
 import type { Template } from './study.ts'
+import {
+  BlueprintSheet,
+  clearBlueprintLink,
+  linkedBlueprint,
+  readBlueprintFile,
+} from './blueprint.tsx'
+import type { BlueprintView } from './blueprint.tsx'
+import { choiceFor, loadStudy, readBasis, saveStudy } from './study-storage.ts'
+import type { SavedStudy } from './study-storage.ts'
 import { AgentSheet, useAgent } from './agent.tsx'
 import { WalletExecution } from './wallet.tsx'
 import { latestWalletDesign, sepoliaChain, useWallet } from './wallet-state.ts'
@@ -70,14 +83,18 @@ export function Studio() {
   const [basis, setBasis] = useState(restored?.basis ?? example)
   const [market, setMarket] = useState<Snapshot['market']>(basis.market)
   const [address, setAddress] = useState(basis.account ?? '')
-  const [invert, setInvert] = useState(
-    basis.market === 'sepolia' && basis.baseIsToken0,
-  )
+  const [invert, setInvert] = useState(choiceFor(basis).invert)
   const wallet = useWallet()
   const agent = useAgent()
   const [agentMode, setAgentMode] = useState<'activity' | 'authorize'>()
   const [loadingPool, setLoadingPool] = useState(false)
   const [poolMessage, setPoolMessage] = useState('')
+  const [storageReady, setStorageReady] = useState(false)
+  const [recovery, setRecovery] = useState<SavedStudy>()
+  const [storageMessage, setStorageMessage] = useState('')
+  const [blueprintView, setBlueprintView] = useState<BlueprintView>()
+  const [importMessage, setImportMessage] = useState('')
+  const importInput = useRef<HTMLInputElement>(null)
   const [history, dispatch] = useReducer(
     historyReducer,
     {
@@ -86,10 +103,11 @@ export function Studio() {
           'Manual study')
         : 'The Commons',
       study: restored?.study ?? fromTemplate(example, 'The Commons'),
+      preferences: emptyPreferences,
     },
     createHistory,
   )
-  const { study, name } = history.present
+  const { study, name, preferences } = history.present
   const [selected, setSelected] = useState('left')
   const [dragging, setDragging] = useState(false)
   const [cursor, setCursor] = useState(basis.spot)
@@ -103,11 +121,6 @@ export function Studio() {
     'compare',
   )
   const [description, setDescription] = useState('')
-  const [preferences, setPreferences] = useState<Preferences>({
-    priority: null,
-    payoffLatitude: '0',
-    unresolved: [],
-  })
   const [viewPlan, setViewPlan] = useState<{ runId: string; planId: string }>()
   const [comparePlan, setComparePlan] = useState<{
     runId: string
@@ -127,7 +140,7 @@ export function Studio() {
     study,
     history.revision,
     basis,
-    dragging || expired,
+    dragging || expired || !storageReady,
   )
   const option = compilation.active?.result?.alternatives[study.ceiling]
   const plan = !expired && option?.status === 'compiled' ? option : undefined
@@ -205,13 +218,107 @@ export function Studio() {
     }
   }, [theme])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    async function restore() {
+      try {
+        const saved = await loadStudy()
+        if (!saved || controller.signal.aborted) return
+        const { market, address, invert } = saved.context
+        setMarket(market)
+        setAddress(address ?? '')
+        setInvert(invert)
+        try {
+          const next = await readBasis(saved.context, controller.signal)
+          if (!controller.signal.aborted) restoreHistory(saved, next)
+        } catch {
+          if (!controller.signal.aborted) {
+            setRecovery(saved)
+            setPoolMessage('Saved pool unavailable. Open the context to retry.')
+          }
+        }
+      } catch {
+        if (!controller.signal.aborted)
+          setStorageMessage('Local study storage is unavailable.')
+      } finally {
+        if (!controller.signal.aborted) setStorageReady(true)
+      }
+    }
+    void restore()
+    return () => controller.abort()
+  }, [])
+
+  const { past, present, future } = history
+  useEffect(() => {
+    if (!storageReady || recovery || dragging || storageMessage) return
+    void saveStudy({
+      version: 1,
+      context: choiceFor(basis),
+      history: { past, present, future },
+      selected,
+    }).catch(() =>
+      setStorageMessage('Study could not be saved on this device.'),
+    )
+  }, [
+    storageReady,
+    recovery,
+    dragging,
+    storageMessage,
+    basis,
+    past,
+    present,
+    future,
+    selected,
+  ])
+
+  useEffect(() => {
+    function openLink() {
+      try {
+        const design = linkedBlueprint()
+        if (design) {
+          setBlueprintView({ kind: 'import', design })
+          setImportMessage('')
+        }
+      } catch (error) {
+        clearBlueprintLink()
+        setImportMessage(
+          error instanceof Error ? error.message : 'Invalid blueprint link.',
+        )
+      }
+    }
+    openLink()
+    window.addEventListener('hashchange', openLink)
+    return () => window.removeEventListener('hashchange', openLink)
+  }, [])
+
+  function restoreHistory(saved: SavedStudy, next: Snapshot) {
+    setBasis(next)
+    setCursor(next.spot)
+    dispatch({ type: 'restore', history: saved.history })
+    setSelected(saved.selected)
+    setRecovery(undefined)
+  }
+
+  function setPreferences(next: Preferences) {
+    dispatch({
+      type: 'edit',
+      change: (current) => ({
+        ...current,
+        preferences: next,
+        source: undefined,
+      }),
+    })
+  }
+
   function edit(update: (current: Study) => Study, key?: string) {
     dispatch({
       type: 'edit',
       key,
       change: (current) => {
         const next = update(current.study)
-        return next === current.study ? current : { ...current, study: next }
+        return next === current.study
+          ? current
+          : { ...current, study: next, source: undefined }
       },
     })
   }
@@ -250,7 +357,9 @@ export function Studio() {
         [basis.domain[0], basis.domain[0]],
       )
     const price = occupied.has(cursor) ? (widest[0] + widest[1]) / 2 : cursor
-    const pointId = 'point-' + ++id.current
+    let pointId: string
+    do pointId = 'point-' + ++id.current
+    while (study.checkpoints.some((point) => point.id === pointId))
     edit((current) => ({
       ...current,
       checkpoints: [
@@ -275,7 +384,11 @@ export function Studio() {
   function useTemplate(choice: Template) {
     dispatch({
       type: 'edit',
-      change: () => ({ name: choice, study: fromTemplate(basis, choice) }),
+      change: (current) => ({
+        name: choice,
+        study: fromTemplate(basis, choice),
+        preferences: current.preferences,
+      }),
     })
     setSelected('left')
     presetDialog.current?.close()
@@ -283,54 +396,116 @@ export function Studio() {
 
   function applyBasis(next: Snapshot, preserve: boolean) {
     setBasis(next)
+    setCursor(next.spot)
     if (!preserve) {
       dispatch({
         type: 'reset',
         design: {
           name: 'The Commons',
           study: fromTemplate(next, 'The Commons'),
+          preferences: emptyPreferences,
         },
       })
-      setCursor(next.spot)
       setSelected(next.market === 'concavity' ? 'attempt' : 'left')
-    } else {
-      setCursor(next.spot)
     }
   }
 
   async function openContext(account = address.trim()) {
+    if (!storageReady) return
     setPoolMessage('')
-    if (market === 'example' || market === 'concavity') {
-      const next = market === 'example' ? example : concavity
-      if (next.id !== basis.id) applyBasis(next, false)
-      return
-    }
     setLoadingPool(true)
     try {
-      const query = new URLSearchParams({ market, invert: String(invert) })
-      if (account) query.set('address', account)
-      const response = await fetch('/api/snapshot?' + query, {
-        signal: AbortSignal.timeout(23_000),
-      })
-      if (!response.ok) {
-        setPoolMessage(
-          response.status === 400
-            ? 'Enter a valid EVM address.'
-            : 'Pool data unavailable. Retry.',
-        )
+      const choice = {
+        market,
+        invert: live && invert,
+        address: live && account ? account : undefined,
+      }
+      const next = await readBasis(choice)
+      if (
+        recovery &&
+        recovery.context.market === next.market &&
+        recovery.context.invert === choiceFor(next).invert &&
+        (recovery.context.address ?? '').toLowerCase() ===
+          (next.account ?? '').toLowerCase()
+      ) {
+        restoreHistory(recovery, next)
         return
       }
-      const next = snapshot.parse(await response.json())
-      applyBasis(
-        next,
+      if (next.id === basis.id) return
+      const preserve =
         basis.market === next.market &&
-          basis.base.symbol === next.base.symbol &&
-          basis.account === next.account,
+        basis.base.symbol === next.base.symbol &&
+        basis.account === next.account
+      const { source, units } = history.present
+      if (!preserve && units) {
+        const design =
+          source ??
+          createBlueprint(
+            name,
+            study,
+            preferences,
+            basis,
+            units,
+            selectedPoint?.id,
+          )
+        setBlueprintView({ kind: 'import', design, next })
+        return
+      }
+      setRecovery(undefined)
+      applyBasis(next, preserve)
+    } catch (error) {
+      setPoolMessage(
+        live && account && !/^0x[0-9a-fA-F]{40}$/.test(account)
+          ? 'Enter a valid EVM address.'
+          : error instanceof Error && error.name === 'ZodError'
+            ? 'Check the study fields before changing its context.'
+            : 'Pool or study translation unavailable. Retry.',
       )
-    } catch {
-      setPoolMessage('Pool data unavailable. Retry.')
     } finally {
       setLoadingPool(false)
+    }
+  }
+
+  function openBlueprint(design: Blueprint, next: Snapshot) {
+    const bound = bindBlueprint(design, next)
+    const choice = choiceFor(next)
+    setBasis(next)
+    setMarket(choice.market)
+    setInvert(choice.invert)
+    setAddress(choice.address ?? '')
+    setCursor(next.spot)
+    setPoolMessage('')
+    setImportMessage('')
+    setRecovery(undefined)
+    setCommitteeOpen(false)
+    setSelected(design.selected ?? bound.study.checkpoints[0]?.id ?? '')
+    dispatch({
+      type: 'reset',
+      design: {
+        ...bound,
+        name: design.name,
+        units: design.units,
+        source: design,
+      },
+    })
+    closeBlueprint()
+  }
+
+  function closeBlueprint() {
+    clearBlueprintLink()
+    setBlueprintView(undefined)
+  }
+
+  async function importFile(file: File) {
+    try {
+      const design = await readBlueprintFile(file)
+      setImportMessage('')
+      presetDialog.current?.close()
+      setBlueprintView({ kind: 'import', design })
+    } catch (error) {
+      setImportMessage(
+        error instanceof Error ? error.message : 'Blueprint could not be read.',
+      )
     }
   }
 
@@ -433,18 +608,26 @@ export function Studio() {
       ...point,
       id: 'point-' + ++id.current,
     }))
-    edit((current) => ({
-      ...current,
-      reserve: draft.reserve ?? current.reserve,
-      ceiling: draft.ceiling ?? current.ceiling,
-      depth: draft.depth ?? current.depth,
-      checkpoints: checkpoints ?? current.checkpoints,
-    }))
-    setPreferences((current) => ({
-      priority: draft.priority ?? current.priority,
-      payoffLatitude: draft.payoffLatitude ?? current.payoffLatitude,
-      unresolved: draft.unresolved,
-    }))
+    dispatch({
+      type: 'edit',
+      change: (current) => ({
+        ...current,
+        source: undefined,
+        study: {
+          ...current.study,
+          reserve: draft.reserve ?? current.study.reserve,
+          ceiling: draft.ceiling ?? current.study.ceiling,
+          depth: draft.depth ?? current.study.depth,
+          checkpoints: checkpoints ?? current.study.checkpoints,
+        },
+        preferences: {
+          priority: draft.priority ?? current.preferences.priority,
+          payoffLatitude:
+            draft.payoffLatitude ?? current.preferences.payoffLatitude,
+          unresolved: draft.unresolved,
+        },
+      }),
+    })
     committee.setDraft(undefined)
     closeCommittee('priority')
   }
@@ -464,13 +647,18 @@ export function Studio() {
           </svg>
           contour
         </div>
-        <button
-          type="button"
-          className="theme"
-          onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-        >
-          {theme === 'light' ? 'Dark theme' : 'Light theme'}
-        </button>
+        <div className="inline-controls">
+          <a className="quiet-action" href="/evidence/index.html">
+            Evidence
+          </a>
+          <button
+            type="button"
+            className="theme"
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          >
+            {theme === 'light' ? 'Dark theme' : 'Light theme'}
+          </button>
+        </div>
       </header>
       <main
         className="workspace"
@@ -498,6 +686,10 @@ export function Studio() {
                 ? 'Example workspace'
                 : 'Live pool snapshot'}
             </p>
+            {(storageMessage ||
+              (importMessage && !presetDialog.current?.open)) && (
+              <p role="status">{storageMessage || importMessage}</p>
+            )}
             <h1 id="study-name">
               {basis.market === 'concavity' && name === 'The Commons'
                 ? 'Concavity example'
@@ -553,6 +745,14 @@ export function Studio() {
             <button
               className="quiet-action"
               type="button"
+              disabled={!storageReady}
+              onClick={() => setBlueprintView({ kind: 'share' })}
+            >
+              Share
+            </button>
+            <button
+              className="quiet-action"
+              type="button"
               disabled={!history.past.length}
               onClick={() => dispatch({ type: 'undo' })}
             >
@@ -594,7 +794,7 @@ export function Studio() {
                 void openContext()
               }}
             >
-              <fieldset disabled={loadingPool}>
+              <fieldset disabled={loadingPool || !storageReady}>
                 <label className="field">
                   <span>Study pool</span>
                   <select
@@ -676,7 +876,11 @@ export function Studio() {
                 )}
                 <p>
                   {changesContext
-                    ? 'Opening this context starts a new study.'
+                    ? history.present.units
+                      ? 'Review the blueprint translation for this context.'
+                      : recovery
+                        ? 'Open the saved context to restore your study.'
+                        : 'Opening this context starts a new study.'
                     : basis.reference}
                 </p>
                 <button type="submit" className="quiet-action">
@@ -722,7 +926,7 @@ export function Studio() {
           className="preset-dialog"
           aria-labelledby="template-title"
           onClose={() => {
-            if (!committeeOpen) startDesign.current?.focus()
+            if (!committeeOpen && !blueprintView) startDesign.current?.focus()
           }}
         >
           <div className="inline-controls">
@@ -793,7 +997,44 @@ export function Studio() {
           >
             Describe mandate
           </button>
+          <button
+            className="quiet-action"
+            type="button"
+            disabled={!storageReady}
+            onClick={() => importInput.current?.click()}
+          >
+            Import blueprint
+          </button>
+          <input
+            ref={importInput}
+            type="file"
+            accept=".contour,application/json"
+            aria-label="Blueprint file"
+            hidden
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (file) void importFile(file)
+            }}
+          />
+          {importMessage && <p role="status">{importMessage}</p>}
         </dialog>
+        {storageReady && blueprintView && (
+          <BlueprintSheet
+            key={
+              blueprintView.kind === 'share'
+                ? 'share'
+                : JSON.stringify(blueprintView.design) +
+                  (blueprintView.next?.id ?? '')
+            }
+            view={blueprintView}
+            basis={basis}
+            design={history.present}
+            selection={selectedPoint?.id}
+            onClose={closeBlueprint}
+            onOpen={openBlueprint}
+          />
+        )}
         {committeeOpen && (
           <fieldset className="committee-tabs toolbar-buttons">
             <legend className="sr-only">Committee view</legend>

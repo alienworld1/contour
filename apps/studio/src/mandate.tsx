@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { amount, ceilings } from '../../../packages/contracts/compile.ts'
+import {
+  amount,
+  ceilings,
+  snapshotMaxAgeMs,
+} from '../../../packages/contracts/compile.ts'
 import type {
   CompileResult,
   Failure,
@@ -771,7 +775,7 @@ export function useSnapshotAge(basis: Snapshot) {
     if (!basis.observedAt) return
     const id = setTimeout(
       () => setExpired(basis.id),
-      Math.max(0, Date.parse(basis.observedAt) + 240_000 - Date.now()),
+      Math.max(0, Date.parse(basis.observedAt) + snapshotMaxAgeMs - Date.now()),
     )
     return () => clearTimeout(id)
   }, [basis.id, basis.observedAt])

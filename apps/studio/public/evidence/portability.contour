@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "Manual study",
+  "units": {
+    "checkpoints": "relative",
+    "reserve": "relative",
+    "trade": "relative"
+  },
+  "tokenUnits": {
+    "base": "BASE",
+    "quote": "QUOTE"
+  },
+  "study": {
+    "reserve": "0.3",
+    "ceiling": 2,
+    "depth": {
+      "kind": "none"
+    },
+    "checkpoints": [
+      {
+        "id": "left",
+        "price": 0.8333333333333334,
+        "target": "0.9",
+        "pinned": false,
+        "tolerance": "0"
+      },
+      {
+        "id": "right",
+        "price": 1.1666666666666667,
+        "target": "1.01",
+        "pinned": false,
+        "tolerance": "0"
+      }
+    ]
+  },
+  "preferences": {
+    "priority": null,
+    "payoffLatitude": "0",
+    "unresolved": []
+  },
+  "selected": "right"
+}

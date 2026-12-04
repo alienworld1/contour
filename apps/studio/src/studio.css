@@ -1304,3 +1304,90 @@ details summary {
 .agent-sheet .form-section > .field {
   margin-block: 0.45rem;
 }
+
+.blueprint-dialog {
+  width: min(43rem, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+}
+
+.blueprint-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.blueprint-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.blueprint-preview {
+  margin: 1rem 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.blueprint-preview svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--ink);
+}
+
+.blueprint-preview text {
+  fill: currentColor;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 24px;
+}
+
+.blueprint-preview .blueprint-title {
+  font-size: 48px;
+}
+
+.blueprint-preview .blueprint-grid {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.blueprint-preview polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+}
+
+.blueprint-preview rect,
+.blueprint-preview circle {
+  fill: currentColor;
+}
+
+.blueprint-units,
+.blueprint-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem;
+}
+
+.blueprint-facts {
+  border-block: 1px solid var(--line);
+  padding: 0.6rem 0;
+  margin: 0.75rem 0;
+}
+
+.blueprint-facts dd {
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.blueprint-points {
+  margin: 0.25rem 0 0.75rem;
+  padding-inline-start: 1.25rem;
+}
+
+.blueprint-destination {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.blueprint-destination button {
+  justify-self: start;
+}

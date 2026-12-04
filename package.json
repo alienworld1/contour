@@ -20,12 +20,14 @@
     "benchmark:committee": "node --env-file-if-exists=.env scripts/benchmark-committee.ts",
     "smoke:sepolia": "node --env-file-if-exists=.env scripts/testnet/sepolia.ts",
     "smoke:saucerswap": "node --env-file-if-exists=.env scripts/testnet/saucerswap.ts",
-    "smoke:hcs": "node --env-file-if-exists=.env scripts/testnet/hcs.ts"
+    "smoke:hcs": "node --env-file-if-exists=.env scripts/testnet/hcs.ts",
+    "mcp": "node scripts/run.mjs mcp"
   },
   "dependencies": {
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^8.3.0",
     "@google/genai": "^1.52.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@uniswap/v3-sdk": "^3.31.11",
     "d3-scale": "^4.0.3",
     "fastify": "^5.12.8",

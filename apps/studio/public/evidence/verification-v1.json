@@ -1,0 +1,484 @@
+{
+  "version": 1,
+  "measuredOn": "2026-12-04",
+  "engine": {
+    "node": "v24.22.3",
+    "python": "3.12.3",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "mcpSdk": "1.32.2"
+  },
+  "blueprintPortability": [
+    {
+      "market": "sepolia",
+      "reference": "Sepolia block 12269289",
+      "observedAt": "2026-12-04T11:41:48.000Z",
+      "base": "WETH",
+      "quote": "USDC",
+      "spot": 46892.79169386425,
+      "request": {
+        "reserve": "140.6783748",
+        "checkpoints": [
+          {
+            "id": "left",
+            "price": 43536.18255582761,
+            "target": "844.07024964477825",
+            "pinned": false,
+            "tolerance": "0"
+          },
+          {
+            "id": "right",
+            "price": 51216.967975418745,
+            "target": "947.234391268028925",
+            "pinned": false,
+            "tolerance": "0"
+          }
+        ],
+        "ceiling": 2,
+        "depth": {
+          "kind": "none"
+        },
+        "schemaVersion": 2,
+        "revision": 1,
+        "snapshotId": "dfb70d67-0a39-456e-856e-6fdf4e91845f"
+      },
+      "selected": {
+        "status": "compiled",
+        "planId": "5feeb5ccb927cfa38251a4c1",
+        "maxError": 48.72282209419768,
+        "freeQuote": 140.678375,
+        "positions": [
+          {
+            "ticks": [167880, 168780],
+            "lower": 46810.600359824566,
+            "upper": 51218.72464910693,
+            "liquidity": 48.319663494062,
+            "liquidityRaw": "48319663494062",
+            "baseRaw": "9630900265264488",
+            "quoteRaw": "9173971"
+          },
+          {
+            "ticks": [168720, 169560],
+            "lower": 43298.30896980296,
+            "upper": 47092.29411375384,
+            "liquidity": 37.693608605309,
+            "liquidityRaw": "37693608605309",
+            "baseRaw": "369099699889317",
+            "quoteRaw": "319075570"
+          }
+        ],
+        "checkpoints": [
+          {
+            "id": "left",
+            "compiled": 892.793071738976,
+            "difference": 48.72282209419768
+          },
+          {
+            "id": "right",
+            "compiled": 958.2644518386464,
+            "difference": 11.03006057061748
+          }
+        ]
+      },
+      "solveMs": 1003
+    },
+    {
+      "market": "hedera",
+      "reference": "Hedera bracketed reads · 4.1 s",
+      "observedAt": "2026-12-04T11:42:02.491Z",
+      "base": "WHBAR",
+      "quote": "SAUCE",
+      "spot": 48.35262935879584,
+      "request": {
+        "reserve": "1450.5788805",
+        "checkpoints": [
+          {
+            "id": "left",
+            "price": 44.84655342368853,
+            "target": "8703.4732837916256",
+            "pinned": false,
+            "tolerance": "0"
+          },
+          {
+            "id": "right",
+            "price": 52.73831133875275,
+            "target": "9767.23112958837984",
+            "pinned": false,
+            "tolerance": "0"
+          }
+        ],
+        "ceiling": 2,
+        "depth": {
+          "kind": "none"
+        },
+        "schemaVersion": 2,
+        "revision": 1,
+        "snapshotId": "1b6a8f69-9c0d-4003-8a38-30252a2da326"
+      },
+      "selected": {
+        "status": "compiled",
+        "planId": "6031654121d6aba142c8f972",
+        "maxError": 484.8539271772479,
+        "freeQuote": 1450.578881,
+        "positions": [
+          {
+            "ticks": [-8040, -7260],
+            "lower": 44.755322818325375,
+            "upper": 48.38580490255809,
+            "liquidity": 11745.7729756,
+            "liquidityRaw": "117457729756",
+            "baseRaw": "57918340",
+            "quoteRaw": "3096932542"
+          },
+          {
+            "ticks": [-7320, -6360],
+            "lower": 48.096373706299794,
+            "upper": 52.94226519590869,
+            "liquidity": 15595.799619,
+            "liquidityRaw": "155957996190",
+            "baseRaw": "9942081658",
+            "quoteRaw": "287751512"
+          }
+        ],
+        "checkpoints": [
+          {
+            "id": "left",
+            "compiled": 9188.327210968873,
+            "difference": 484.8539271772479
+          },
+          {
+            "id": "right",
+            "compiled": 9893.094895150662,
+            "difference": 125.86376556228242
+          }
+        ]
+      },
+      "solveMs": 411
+    }
+  ],
+  "mcp": {
+    "transport": "stdio",
+    "client": "Official SDK Client in a separate process",
+    "contexts": ["example", "supplied"],
+    "fixture": "tests/blueprint.test.ts",
+    "stableReferences": [
+      null,
+      "a616b071a6e1f3e93296fe4d",
+      "252c3b479854a913696a303f",
+      "252c3b479854a913696a303f"
+    ],
+    "zeroPositionOutcome": "liquidity infeasible for this fixture",
+    "curveToleranceQuote": 1e-8,
+    "positionComparison": "exact tick and raw amounts",
+    "liveCompilation": [
+      {
+        "market": "sepolia",
+        "purpose": "evaluation-only",
+        "positions": 2,
+        "solveMs": 423
+      },
+      {
+        "market": "hedera",
+        "purpose": "evaluation-only",
+        "positions": 2,
+        "solveMs": 902
+      }
+    ]
+  },
+  "dragFrames": {
+    "chromium": "159.0.8154.6",
+    "viewport": [1440, 900],
+    "sample": [
+      16.6, 16.6, 16.6, 16.6, 16.6, 16.6, 16.6, 16.6, 16.6, 16.6, 16.7, 16.7,
+      16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7,
+      16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7, 16.7
+    ],
+    "p50Ms": 16.7,
+    "p95Ms": 16.7
+  },
+  "publicProfile": {
+    "availability": "Temporary ngrok HTTPS preview. The browser interstitial applied and the tunnel intermittently dropped connections.",
+    "operatorEnabled": false,
+    "operatorAccountRouteStatus": 404,
+    "containerTrials": [
+      {
+        "cpu": 0.1,
+        "limitMiB": 512,
+        "readinessMs": 53849,
+        "totalProcessRssKiB": 301440,
+        "memory": "173.4MiB / 512MiB",
+        "compilation": [
+          {
+            "elapsedMs": 3503,
+            "solveMs": 3400,
+            "status": "unavailable",
+            "failure": "The compiler timed out while comparing ranges. Try again."
+          },
+          {
+            "elapsedMs": 7205,
+            "solveMs": 7199,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 2797,
+            "solveMs": 2605,
+            "status": "unavailable",
+            "failure": "The compiler timed out while comparing ranges. Try again."
+          },
+          {
+            "elapsedMs": 2696,
+            "solveMs": 2691,
+            "status": "unavailable",
+            "failure": "The compiler timed out while comparing ranges. Try again."
+          },
+          {
+            "elapsedMs": 2603,
+            "solveMs": 2600,
+            "status": "unavailable",
+            "failure": "The compiler timed out while comparing ranges. Try again."
+          }
+        ],
+        "operatorEnabled": false
+      },
+      {
+        "cpu": 0.25,
+        "limitMiB": 512,
+        "readinessMs": 17048,
+        "totalProcessRssKiB": 314516,
+        "memory": "185.7MiB / 512MiB",
+        "compilation": [
+          {
+            "elapsedMs": 2998,
+            "solveMs": 2894,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 1112,
+            "solveMs": 1107,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 1002,
+            "solveMs": 998,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 1604,
+            "solveMs": 1519,
+            "status": "compiled"
+          },
+          {
+            "elapsedMs": 1291,
+            "solveMs": 1210,
+            "status": "compiled"
+          }
+        ],
+        "operatorEnabled": false
+      }
+    ]
+  },
+  "sepoliaHttpsWallet": {
+    "status": "passed",
+    "transactions": [
+      "0xdc7eabd7bf575886486b3e3ec995f5a36eb403d9e879aba30c20f2e14ac3c131",
+      "0x5ccc367792234fd34fd970f34a92ab32cbfbdc395f0d8931c5c4b07592e3a83b"
+    ],
+    "priorApprovals": [
+      "0x97b6db3b7498a6bb91a0f8aa7dc0a36cbbdae43bd16e1ac1072ebee53824bb1b",
+      "0x97c4458a8c6c4ab2e29066cd59858070da8ba57480be6585ed17fbe9e3c12030"
+    ],
+    "priorReviewInterruptions": [
+      "Pending and mined RPC nonces differed after confirmation",
+      "Fee cap changed and required a new review",
+      "Validation or simulation did not return a usable review"
+    ],
+    "reconciliation": [
+      {
+        "block": "12269329",
+        "positions": [
+          {
+            "id": "42925",
+            "ticks": [169380, 169800],
+            "liquidity": "68792968476",
+            "amounts": ["300146", "0"],
+            "prices": [42271.57102637465, 44084.6954597406]
+          },
+          {
+            "id": "42926",
+            "ticks": [169800, 170280],
+            "liquidity": "61431835617",
+            "amounts": ["299506", "0"],
+            "prices": [40290.559268864425, 42271.57102637465]
+          }
+        ],
+        "burned": [],
+        "deltas": ["-599654", "0"],
+        "feePaid": "413206002"
+      },
+      {
+        "block": "12269330",
+        "positions": [],
+        "burned": ["42925", "42926"],
+        "deltas": ["599652", "0"],
+        "feePaid": "64154160"
+      }
+    ],
+    "controlledPriceWalk": [
+      {
+        "beforeBlock": "12269327",
+        "afterBlock": "12269329",
+        "pool": "0x0c5089eb2863310ecab41eb94f2705ce37ce455a0f64a9ee627c7470b43161e8",
+        "feePpm": 3000,
+        "protocolFee": 0,
+        "direction": "WETH to USDC",
+        "inputWETH": "0.0004",
+        "startPriceUSDC": 46892.79169386425,
+        "startTick": 168762,
+        "startingPriceDrift": 0,
+        "quoteBeforeUSDC": "17.988658",
+        "quoteAfterUSDC": "17.989536",
+        "averageBefore": 44971.645,
+        "averageAfter": 44973.840000000004,
+        "nominalFeePerSwapWETH": "0.0000012",
+        "terminalBefore": 43389.15512758889,
+        "terminalAfter": 43410.17558663794,
+        "moveBeforePercent": 7.471588787352568,
+        "moveAfterPercent": 7.4267621556043935,
+        "observed": [
+          {
+            "tick": 169534,
+            "terminalPrice": 43410.17558663794,
+            "poolLiquidity": "2250082885290",
+            "observedContribution": "68792968476",
+            "inventories": [
+              {
+                "id": "42925",
+                "principalUSDC": "0.18922",
+                "principalWETH": "0.000002535689293244",
+                "usdcReleased": "0.110926",
+                "wethAcquired": "0.000002535689293244"
+              },
+              {
+                "id": "42926",
+                "principalUSDC": "0.299506",
+                "principalWETH": "0",
+                "usdcReleased": "0",
+                "wethAcquired": "0"
+              }
+            ]
+          },
+          {
+            "tick": 170260,
+            "terminalPrice": 40367.3124056829,
+            "poolLiquidity": "2242721752431",
+            "observedContribution": "61431835617",
+            "inventories": [
+              {
+                "id": "42925",
+                "principalUSDC": "0",
+                "principalWETH": "0.000006952893094386",
+                "usdcReleased": "0.18922",
+                "wethAcquired": "0.000004417203801142"
+              },
+              {
+                "id": "42926",
+                "principalUSDC": "0.011739",
+                "principalWETH": "0.000006966295998693",
+                "usdcReleased": "0.287767",
+                "wethAcquired": "0.000006966295998693"
+              }
+            ]
+          },
+          {
+            "tick": 170981,
+            "terminalPrice": 37559.38174435074,
+            "poolLiquidity": "2181289916814",
+            "observedContribution": "0",
+            "inventories": [
+              {
+                "id": "42925",
+                "principalUSDC": "0",
+                "principalWETH": "0.000006952893094386",
+                "usdcReleased": "0",
+                "wethAcquired": "0"
+              },
+              {
+                "id": "42926",
+                "principalUSDC": "0",
+                "principalWETH": "0.000007257390989865",
+                "usdcReleased": "0.011739",
+                "wethAcquired": "0.000000291094991172"
+              }
+            ]
+          },
+          {
+            "tick": 171678,
+            "terminalPrice": 35032.804549841356,
+            "poolLiquidity": "2181289916814",
+            "observedContribution": "0",
+            "inventories": [
+              {
+                "id": "42925",
+                "principalUSDC": "0",
+                "principalWETH": "0.000006952893094386",
+                "usdcReleased": "0",
+                "wethAcquired": "0"
+              },
+              {
+                "id": "42926",
+                "principalUSDC": "0",
+                "principalWETH": "0.000007257390989865",
+                "usdcReleased": "0",
+                "wethAcquired": "0"
+              }
+            ]
+          }
+        ],
+        "settlement": {
+          "principalUSDC": "0",
+          "principalWETH": "0.000014210284084251",
+          "receivedUSDC": "0",
+          "receivedWETH": "0.000014253043213892",
+          "accruedWETH": "0.000000042759129641"
+        }
+      }
+    ]
+  },
+  "previousControlledSepolia": {
+    "beforeBlock": 12267864,
+    "afterBlock": 12267865,
+    "amountWETH": "0.0004",
+    "direction": "WETH to USDC",
+    "feePpm": 3000,
+    "startingPriceDrift": 0,
+    "outputUSDC": ["18.180086", "18.181152"],
+    "effectiveUSDCPerWETH": [45450.215, 45452.88],
+    "terminalUSDCPerWETH": [43841.85, 43865.11],
+    "movementPercent": [7.5097, 7.4606],
+    "settlementWETH": "0.000014040835663475",
+    "accruedFeeWETH": "0.000000042249254753",
+    "method": "Historical Router simulation crossing both rounded ranges and settling against recorded testnet state",
+    "positions": ["42908", "42909"],
+    "mint": "0xec35dc5fd40f2b916a0f3b52032df7cb6b3b2345e9d062254d7a47b6b4e0b5e8",
+    "removal": "0x321c1f0bcc593792e118b65f354e0a21bf705b1cc019711e2e18ffbdb866faf2"
+  },
+  "hedera": {
+    "topicId": "0.0.11716777",
+    "decisionSequence": 6,
+    "outcomeSequence": 7,
+    "decisionHashSha256": "16a4c35694c1754184e9e136de5301038ef5f04bf57e7d92ee3149a4a5141283",
+    "outcomeHashSha256": "f83d95d748e070cb81c941a96d7e4df2373512fd562c5f4f771587ccebd60a15",
+    "decision": "SELECT",
+    "status": "reconciled",
+    "positions": [
+      {
+        "id": "0.0.11716676-1796370708-731545601",
+        "serial": "503"
+      },
+      {
+        "id": "0.0.11716676-1796370722-780558022",
+        "serial": "504"
+      }
+    ]
+  }
+}

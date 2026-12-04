@@ -14,6 +14,7 @@ const ceiling = z.union([
   z.literal(3),
 ])
 export const marketId = z.enum(['example', 'concavity', 'sepolia', 'hedera'])
+export const snapshotMaxAgeMs = 240_000
 
 export const interval = z.object({
   lower: price,
@@ -84,40 +85,39 @@ export const study = z.strictObject({
   ceiling,
   depth: depthRequirement,
 })
-export const compileRequest = study
-  .extend({
-    schemaVersion: z.literal(2),
-    revision: z.int().min(0).max(2_147_483_647),
-    snapshotId: z.string().min(1).max(80),
-  })
-  .superRefine(({ checkpoints, depth }, ctx) => {
-    if (
-      new Set(checkpoints.map((point) => point.price)).size !==
-        checkpoints.length ||
-      new Set(checkpoints.map((point) => point.id)).size !== checkpoints.length
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Checkpoint prices and identifiers must be distinct.',
-      })
-    }
-    if (depth.kind === 'band' && depth.lower >= depth.upper) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Enter an increasing liquidity band.',
-      })
-    }
-    if (
-      depth.kind === 'trade' &&
-      ((depth.direction !== 'quote' && Number(depth.baseInput) === 0) ||
-        (depth.direction !== 'base' && Number(depth.quoteInput) === 0))
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Enter a positive input for each trade direction.',
-      })
-    }
-  })
+export const validStudy = study.superRefine(({ checkpoints, depth }, ctx) => {
+  if (
+    new Set(checkpoints.map((point) => point.price)).size !==
+      checkpoints.length ||
+    new Set(checkpoints.map((point) => point.id)).size !== checkpoints.length
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Checkpoint prices and identifiers must be distinct.',
+    })
+  }
+  if (depth.kind === 'band' && depth.lower >= depth.upper) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Enter an increasing liquidity band.',
+    })
+  }
+  if (
+    depth.kind === 'trade' &&
+    ((depth.direction !== 'quote' && Number(depth.baseInput) === 0) ||
+      (depth.direction !== 'base' && Number(depth.quoteInput) === 0))
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Enter a positive input for each trade direction.',
+    })
+  }
+})
+export const compileRequest = validStudy.safeExtend({
+  schemaVersion: z.literal(2),
+  revision: z.int().min(0).max(2_147_483_647),
+  snapshotId: z.string().min(1).max(80),
+})
 export type Study = z.infer<typeof study>
 export type CompileRequest = z.infer<typeof compileRequest>
 
