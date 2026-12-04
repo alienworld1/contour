@@ -1292,3 +1292,15 @@ details summary {
     display: none;
   }
 }
+
+.agent-sheet::backdrop {
+  overflow: hidden;
+}
+
+.agent-sheet dd {
+  overflow-wrap: anywhere;
+}
+
+.agent-sheet .form-section > .field {
+  margin-block: 0.45rem;
+}

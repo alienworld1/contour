@@ -6,12 +6,15 @@ import {
   ceilings,
   failure,
   tickRange,
+  plan as compiledPlan,
 } from '../contracts/compile.ts'
 import type {
   CompileRequest,
   CompileResult,
   Failure,
   Position,
+  Plan,
+  Study,
   Snapshot,
 } from '../contracts/compile.ts'
 import { checkpointWall } from '../contracts/geometry.ts'
@@ -203,19 +206,7 @@ export async function compileContour(
       )
     }
     const payload = {
-      study: {
-        reserve: request.reserve,
-        checkpoints: request.checkpoints,
-        depth: request.depth,
-      },
-      basis: {
-        spot: basis.spot,
-        base: { raw: basis.base.raw, decimals: basis.base.decimals },
-        quote: { raw: basis.quote.raw, decimals: basis.quote.decimals },
-        domain: basis.domain,
-        feePpm: basis.feePpm,
-        existing: basis.existing,
-      },
+      ...evaluationInput(basis, request),
       candidates,
       ...(options.preference ? { preference: options.preference } : {}),
     }
@@ -283,4 +274,46 @@ export async function compileContour(
         : 'Compiler unavailable. Try compiling again.',
     })
   }
+}
+
+function evaluationInput(basis: Snapshot, study: Study) {
+  return {
+    study: {
+      reserve: study.reserve,
+      checkpoints: study.checkpoints,
+      depth: study.depth,
+    },
+    basis: {
+      spot: basis.spot,
+      base: { raw: basis.base.raw, decimals: basis.base.decimals },
+      quote: { raw: basis.quote.raw, decimals: basis.quote.decimals },
+      domain: basis.domain,
+      feePpm: basis.feePpm,
+      existing: basis.existing,
+    },
+  }
+}
+
+export async function evaluateFixedPlan(
+  basis: Snapshot,
+  study: Study,
+  allocation: Pick<
+    Plan,
+    'positions' | 'freeBaseRaw' | 'freeQuoteRaw' | 'planId' | 'continuousError'
+  >,
+) {
+  const plans = alternatives.parse(
+    await callCompiler('/evaluate', {
+      ...evaluationInput(basis, study),
+      candidates: allocation.positions.map(({ ticks, lower, upper }) => ({
+        ticks,
+        lower,
+        upper,
+      })),
+      continuous: ceilings.map(() => allocation.continuousError),
+      failures: [null, null, null, null],
+      rounded: [allocation],
+    }),
+  )
+  return compiledPlan.safeParse(plans[study.ceiling])
 }

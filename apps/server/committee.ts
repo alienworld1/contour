@@ -1,6 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { agentEnvelope } from '../../packages/contracts/agent.ts'
+import type { Operator } from './agent.ts'
 import {
   committeeRequest,
   parseMandateRequest,
@@ -27,6 +29,7 @@ export function registerCommittee(
   app: FastifyInstance,
   findBasis: (id: string) => Snapshot | undefined,
   registerPlan: (basis: Snapshot, plan: Plan, study: Study) => void,
+  operator?: Operator,
 ) {
   const model = geminiFromEnv()
   const code = process.env.CONTOUR_COMMITTEE_CODE?.trim()
@@ -40,7 +43,10 @@ export function registerCommittee(
     Number.isSafeInteger(configuredLimit) && configuredLimit >= 0
       ? configuredLimit
       : 60
-  const runs = new Map<string, { run: CommitteeRun; expires: number }>()
+  const runs = new Map<
+    string,
+    { run: CommitteeRun; expires: number; private: boolean }
+  >()
   let busy = false
   let day = Math.floor(Date.now() / dayMs)
   let used = 0
@@ -118,7 +124,14 @@ export function registerCommittee(
     '/api/committee',
     { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } },
     async (request, reply) => {
-      const body = committeeRequest.safeParse(request.body)
+      const collection = z
+        .object({ authorization: agentEnvelope.optional() })
+        .passthrough()
+        .safeParse(request.body)
+      if (!collection.success)
+        return reply.code(400).send({ message: 'Enter valid operator limits.' })
+      const { authorization, ...mandate } = collection.data
+      const body = committeeRequest.safeParse(mandate)
       if (!body.success)
         return reply.code(400).send({
           message:
@@ -138,10 +151,39 @@ export function registerCommittee(
           .code(503)
           .send({ message: 'Committee storage is busy. Try again shortly.' })
       const run = newRun(body.data, basis, model)
-      runs.set(run.id, { run, expires: now + expiresIn })
+      if (authorization) {
+        if (!operator?.authorized(request))
+          return reply
+            .code(403)
+            .send({ message: 'Enter the private operator code.' })
+        try {
+          operator.begin(run, basis, authorization)
+        } catch (error) {
+          return reply.code(409).send({
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Operator authorization failed.',
+          })
+        }
+      }
+      runs.set(run.id, {
+        run,
+        expires: now + expiresIn,
+        private: Boolean(authorization),
+      })
       busy = true
       void deliberate(run, basis, model)
-        .then(({ decision, plans }) => {
+        .then((completed) => {
+          const { decision, plans } = completed
+          if (authorization) {
+            // Chain operations have their own status and must not hold the model gate.
+            void operator
+              ?.finish(completed)
+              .catch(() =>
+                app.log.error('Hedera operator journal update failed.'),
+              )
+          }
           if (decision?.kind !== 'SELECT') return
           const plan = plans.find(({ planId }) => planId === decision.planId)
           if (plan) registerPlan(basis, plan, body.data.design)
@@ -160,7 +202,11 @@ export function registerCommittee(
     async (request, reply) => {
       const key = z.object({ id: z.uuid() }).safeParse(request.params)
       const value = key.success ? runs.get(key.data.id) : undefined
-      if (!value || value.expires <= Date.now())
+      if (
+        !value ||
+        value.expires <= Date.now() ||
+        (value.private && !operator?.authorized(request))
+      )
         return reply
           .code(404)
           .send({ message: 'Committee run expired. Convene again.' })

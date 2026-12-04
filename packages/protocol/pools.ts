@@ -47,8 +47,8 @@ export const sepoliaPoolId = keccak256(
 export const hederaAddress = (number: number) =>
   getAddress(toHex(number, { size: 20 }))
 export const saucerFactoryAddress = hederaAddress(1197038)
-const whbar = hederaAddress(15058)
-const sauce = hederaAddress(1183558)
+export const whbar = hederaAddress(15058)
+export const sauce = hederaAddress(1183558)
 
 const erc20 = parseAbi([
   'function decimals() view returns (uint8)',
@@ -62,6 +62,7 @@ export const stateView = parseAbi([
 ])
 export const saucerFactory = parseAbi([
   'function getPool(address tokenA, address tokenB, uint24 fee) view returns (address pool)',
+  'function mintFee() view returns (uint256)',
 ])
 export const saucerPool = parseAbi([
   'function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)',
@@ -82,7 +83,7 @@ export const sepoliaClient = createPublicClient({
     provider,
   ),
 })
-const hbar = createPublicClient({
+export const hbar = createPublicClient({
   chain: hederaTestnet,
   transport: http(
     process.env.HEDERA_RPC_URL ?? 'https://testnet.hashio.io/api',

@@ -12,3 +12,7 @@ playwright-report/
 .env
 .env.*
 !.env.example
+.contour-operator/
+*.sqlite
+*.sqlite-*
+*.sqlite.lock

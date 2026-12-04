@@ -1,8 +1,13 @@
 import { createRequire } from 'node:module'
 import type { Position, Snapshot, Study } from '../contracts/compile.ts'
 
-const { TickMath, SqrtPriceMath }: typeof import('@uniswap/v3-sdk') =
-  createRequire(import.meta.url)('@uniswap/v3-sdk')
+const {
+  TickMath,
+  SqrtPriceMath,
+  maxLiquidityForAmounts,
+}: typeof import('@uniswap/v3-sdk') = createRequire(import.meta.url)(
+  '@uniswap/v3-sdk',
+)
 const JSBI: typeof import('jsbi').default = createRequire(import.meta.url)(
   'jsbi',
 )
@@ -183,4 +188,22 @@ export function liquidityIntervals(
       return result
     })
     .sort((a, b) => a.lower - b.lower)
+}
+
+// The V2 position manager uses the SDK's truncated intermediate product.
+export function liquidityForAmounts(
+  ticks: Candidate['ticks'],
+  sqrtPrice: string,
+  amounts: readonly [bigint, bigint],
+) {
+  return BigInt(
+    maxLiquidityForAmounts(
+      JSBI.BigInt(sqrtPrice),
+      TickMath.getSqrtRatioAtTick(ticks[0]),
+      TickMath.getSqrtRatioAtTick(ticks[1]),
+      amounts[0].toString(),
+      amounts[1].toString(),
+      false,
+    ).toString(),
+  )
 }

@@ -901,20 +901,42 @@ function DeployedCurve({
   curve: NonNullable<WalletAttempt['result']>['curve']
 }) {
   const [lower, upper] = design.basis.domain
-  const lines = [
-    design.plan.curve.map(({ price, compiled }) => ({
-      price,
-      value: compiled,
-    })),
-    curve
-      .map(({ price, value }) =>
-        design.basis.baseIsToken0
-          ? { price: 1 / price, value: value / price }
-          : { price, value },
-      )
-      .filter(({ price }) => price >= lower && price <= upper)
-      .sort((a, b) => a.price - b.price),
-  ]
+  return (
+    <PrincipalComparison
+      lower={lower}
+      upper={upper}
+      symbol={design.basis.quote.symbol}
+      planned={design.plan.curve.map(({ price, compiled }) => ({
+        price,
+        value: compiled,
+      }))}
+      actual={curve
+        .map(({ price, value }) =>
+          design.basis.baseIsToken0
+            ? { price: 1 / price, value: value / price }
+            : { price, value },
+        )
+        .filter(({ price }) => price >= lower && price <= upper)
+        .sort((a, b) => a.price - b.price)}
+    />
+  )
+}
+
+type PrincipalPoint = { price: number; value: number }
+export function PrincipalComparison({
+  lower,
+  upper,
+  symbol,
+  planned,
+  actual,
+}: {
+  lower: number
+  upper: number
+  symbol: string
+  planned: PrincipalPoint[]
+  actual: PrincipalPoint[]
+}) {
+  const lines = [planned, actual]
   if (lines[1].length < 2)
     return <p>The deployed price range no longer overlaps the compiled view.</p>
   const values = lines.flat().map(({ value }) => value)
@@ -925,9 +947,7 @@ function DeployedCurve({
   ).nice(3)
   return (
     <figure className="wallet-curve">
-      <figcaption>
-        Principal at deployment · {design.basis.quote.symbol}
-      </figcaption>
+      <figcaption>Principal at deployment · {symbol}</figcaption>
       <ul className="legend" aria-label="Deployment comparison">
         <li>
           <span className="legend-line compiled" /> Compiled
@@ -939,7 +959,7 @@ function DeployedCurve({
       <svg
         viewBox="0 0 360 135"
         role="img"
-        aria-label={`Compiled and deployed principal as price changes, expressed in ${design.basis.quote.symbol}.`}
+        aria-label={`Compiled and deployed principal as price changes, expressed in ${symbol}.`}
       >
         <path className="plot-axis" d="M49 12V111H347" />
         {principal.ticks(3).map((value) => (

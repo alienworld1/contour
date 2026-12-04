@@ -127,7 +127,7 @@ export const candidate = z.object({
   lower: price,
   upper: price,
 })
-const position = candidate.extend({
+export const position = candidate.extend({
   liquidity: price,
   liquidityRaw: raw,
   baseRaw: raw,

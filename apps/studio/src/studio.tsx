@@ -43,6 +43,7 @@ import {
   useCompilation,
 } from './study.ts'
 import type { Template } from './study.ts'
+import { AgentSheet, useAgent } from './agent.tsx'
 import { WalletExecution } from './wallet.tsx'
 import { latestWalletDesign, sepoliaChain, useWallet } from './wallet-state.ts'
 
@@ -73,6 +74,8 @@ export function Studio() {
     basis.market === 'sepolia' && basis.baseIsToken0,
   )
   const wallet = useWallet()
+  const agent = useAgent()
+  const [agentMode, setAgentMode] = useState<'activity' | 'authorize'>()
   const [loadingPool, setLoadingPool] = useState(false)
   const [poolMessage, setPoolMessage] = useState('')
   const [history, dispatch] = useReducer(
@@ -355,14 +358,21 @@ export function Studio() {
     wallet.identity?.chain === sepoliaChain &&
     Boolean(basis.account) &&
     basis.account?.toLowerCase() === wallet.identity.account?.toLowerCase()
+  const agentBasis =
+    basis.market === 'hedera' &&
+    !changesContext &&
+    Boolean(agent.session) &&
+    basis.account?.toLowerCase() === agent.session?.info.address.toLowerCase()
   const provenance =
     basis.provenance === 'synthetic'
       ? 'Synthetic balances · Evaluation only'
       : walletBasis
         ? 'Connected Sepolia wallet'
-        : basis.balances === 'account'
-          ? 'Read-only account balances · Evaluation only'
-          : 'Example balances · Evaluation only'
+        : agentBasis
+          ? 'Connected Hedera operator'
+          : basis.balances === 'account'
+            ? 'Read-only account balances · Evaluation only'
+            : 'Example balances · Evaluation only'
 
   const submission = committeeRequest.safeParse({
     schemaVersion: 1,
@@ -379,6 +389,14 @@ export function Studio() {
     committee.draft.revision === history.revision
       ? committee.draft.value
       : undefined
+  const canAuthorize =
+    agentBasis &&
+    submission.success &&
+    !expired &&
+    Boolean(committee.availability?.enabled) &&
+    !committee.task &&
+    run?.status !== 'running' &&
+    !draft
 
   function openCommittee() {
     presetDialog.current?.close()
@@ -558,6 +576,15 @@ export function Studio() {
             >
               {committeeOpen ? 'Back to design' : 'Convene Committee'}
             </button>
+            {agent.enabled && (
+              <button
+                type="button"
+                className="quiet-action"
+                onClick={() => setAgentMode('activity')}
+              >
+                Hedera activity
+              </button>
+            )}
           </div>
           <details className="context-control">
             <summary>Pool context</summary>
@@ -604,6 +631,24 @@ export function Studio() {
                         {walletBasis
                           ? 'Use connected wallet'
                           : 'Connect wallet'}
+                      </button>
+                    )}
+                    {market === 'hedera' && agent.enabled && (
+                      <button
+                        type="button"
+                        className="quiet-action"
+                        onClick={() => {
+                          const operator = agent.session?.info.address
+                          if (!operator) setAgentMode('activity')
+                          else {
+                            setAddress(operator)
+                            void openContext(operator)
+                          }
+                        }}
+                      >
+                        {agent.session
+                          ? 'Use Hedera operator account'
+                          : 'Connect Hedera operator'}
                       </button>
                     )}
                     <label className="field">
@@ -657,6 +702,21 @@ export function Studio() {
               : undefined
           }
         />
+        {agent.enabled && (
+          <AgentSheet
+            agent={agent}
+            mode={agentMode}
+            close={() => setAgentMode(undefined)}
+            basis={basis}
+            plan={plan}
+            reserve={study.reserve}
+            canAuthorize={canAuthorize}
+            authorize={(envelope, code) => {
+              if (submission.success && canAuthorize)
+                void committee.convene(submission.data, { envelope, code })
+            }}
+          />
+        )}
         <dialog
           ref={presetDialog}
           className="preset-dialog"
@@ -985,6 +1045,17 @@ export function Studio() {
                       ? 'Convening…'
                       : 'Confirm and convene'}
                   </button>
+                  {agentBasis && (
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      disabled={!canAuthorize}
+                      onClick={() => setAgentMode('authorize')}
+                    >
+                      Authorize agent execution
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     className="quiet-action"

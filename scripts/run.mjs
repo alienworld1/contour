@@ -43,6 +43,27 @@ for (const name of [
   delete env[name]
 }
 
+const agent = {}
+const settings = [
+  'CONTOUR_PROFILE',
+  'HEDERA_OPERATOR_ID',
+  'HEDERA_OPERATOR_ECDSA_KEY',
+  'HCS_TOPIC_ID',
+  'CONTOUR_OPERATOR_CODE',
+  'JOURNAL_PATH',
+]
+const profile = env.CONTOUR_PROFILE ?? localSettings.CONTOUR_PROFILE
+for (const name of settings) {
+  if (mode !== 'test') agent[name] = env[name] ?? localSettings[name] ?? ''
+  delete env[name]
+}
+if (profile !== 'operator' && mode !== 'test' && env.HEDERA_EVM_PRIVATE_KEY)
+  throw new Error(
+    'Keep the smoke signing key out of the public server environment.',
+  )
+delete env.HEDERA_EVM_PRIVATE_KEY
+delete env.EVM_PRIVATE_KEY
+
 const services = new Set()
 let stopping = false
 
@@ -109,7 +130,7 @@ async function run() {
   )
   await ready(compilerPort)
   launch(process.execPath, ['apps/server/index.ts'], {
-    env: { ...env, ...committee },
+    env: { ...env, ...committee, ...agent },
   })
   await ready(gatewayPort)
 
@@ -118,7 +139,12 @@ async function run() {
   } else if (mode === 'test') {
     const apiTests = launch(
       process.execPath,
-      ['--test', 'tests/compile.test.ts', 'tests/committee.test.ts'],
+      [
+        '--test',
+        'tests/compile.test.ts',
+        'tests/committee.test.ts',
+        'tests/agent.test.ts',
+      ],
       {},
       false,
     )

@@ -13,7 +13,19 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     open: !process.env.CI,
-    fs: { allow: [fileURLToPath(new URL('.', import.meta.url))] },
+    fs: {
+      allow: [fileURLToPath(new URL('.', import.meta.url))],
+      deny: [
+        '.env',
+        '.env.*',
+        '*.{crt,pem}',
+        '**/.git/**',
+        '**/agent-docs/**',
+        '**/.contour-operator/**',
+        '**/*.sqlite*',
+        '**/*.db*',
+      ],
+    },
     proxy: { '/api': gateway, '/healthz': gateway },
   },
 })

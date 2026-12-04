@@ -27,6 +27,26 @@ import {
   WalletRefusal,
 } from '../../packages/protocol/sepolia-wallet.ts'
 
+const profile = process.env.CONTOUR_PROFILE || 'public'
+const host = process.env.HOST ?? '127.0.0.1'
+if (profile !== 'public' && profile !== 'operator')
+  throw Error('Choose a valid Contour profile.')
+if (
+  profile === 'public' &&
+  [
+    'HEDERA_OPERATOR_ID',
+    'HEDERA_OPERATOR_ECDSA_KEY',
+    'HEDERA_EVM_PRIVATE_KEY',
+    'CONTOUR_OPERATOR_CODE',
+    'JOURNAL_PATH',
+  ].some((name) => process.env[name])
+)
+  throw Error(
+    'Operator credentials and journal configuration require the private operator profile.',
+  )
+if (profile === 'operator' && host !== '127.0.0.1' && host !== '::1')
+  throw Error('The operator server must bind to loopback.')
+
 const app = Fastify({
   bodyLimit: 8192,
   logger: true,
@@ -72,7 +92,12 @@ function registerPlan(basis: Snapshot, plan: Plan, study: Study) {
   }
 }
 
-registerCommittee(app, findBasis, registerPlan)
+const operator =
+  profile === 'operator'
+    ? await (await import('./agent.ts')).registerAgent(app)
+    : undefined
+app.get('/api/operator-status', async () => ({ enabled: Boolean(operator) }))
+registerCommittee(app, findBasis, registerPlan, operator)
 const liveQuery = z.strictObject({
   market: z.enum(['sepolia', 'hedera']),
   address: z
@@ -233,5 +258,5 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 await app.listen({
   port: Number(process.env.PORT ?? '4174'),
-  host: process.env.HOST ?? '127.0.0.1',
+  host,
 })

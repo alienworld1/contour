@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
+import type { AgentEnvelope } from '../../../packages/contracts/agent.ts'
 import {
   committeeRun,
   inferredMandate,
@@ -22,19 +23,16 @@ async function request<T>(
   signal: AbortSignal,
   payload?: object,
   code?: string,
+  operatorCode?: string,
 ) {
   const response = await fetch(path, {
     signal,
-    ...(payload
-      ? {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(code ? { 'x-contour-access': code } : {}),
-          },
-          body: JSON.stringify(payload),
-        }
-      : {}),
+    ...(payload ? { method: 'POST', body: JSON.stringify(payload) } : {}),
+    headers: {
+      ...(payload ? { 'Content-Type': 'application/json' } : {}),
+      ...(code ? { 'x-contour-access': code } : {}),
+      ...(operatorCode ? { 'x-contour-operator': operatorCode } : {}),
+    },
   })
   const json: unknown = await response.json()
   if (!response.ok) {
@@ -49,6 +47,7 @@ async function request<T>(
 export function useCommittee(open: boolean) {
   const [availability, setAvailability] =
     useState<z.infer<typeof committeeStatus>>()
+  const [operatorAccess, setOperatorAccess] = useState('')
   const [entry, setEntry] = useState<CommitteeRun>()
   const [draft, setDraft] = useState<{
     snapshotId: string
@@ -88,6 +87,9 @@ export function useCommittee(open: boolean) {
           '/api/committee/' + id,
           committeeRun,
           AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+          undefined,
+          undefined,
+          operatorAccess,
         )
         if (controller.signal.aborted) return
         failures = 0
@@ -120,7 +122,7 @@ export function useCommittee(open: boolean) {
       controller.abort()
       clearTimeout(timer)
     }
-  }, [id, pollRetry])
+  }, [id, pollRetry, operatorAccess])
 
   async function submit(
     kind: 'parse' | 'convene',
@@ -165,15 +167,22 @@ export function useCommittee(open: boolean) {
     })
   }
 
-  function convene(confirmed: CommitteeRequest) {
+  function convene(
+    confirmed: CommitteeRequest,
+    authorized?: { envelope: AgentEnvelope; code: string },
+  ) {
     return submit('convene', async (signal) => {
       const run = await request(
         '/api/committee',
         committeeRun,
         signal,
-        confirmed,
+        authorized
+          ? { ...confirmed, authorization: authorized.envelope }
+          : confirmed,
         code,
+        authorized?.code,
       )
+      setOperatorAccess(authorized?.code ?? '')
       setPollMessage('')
       setEntry(run)
     })
