@@ -45,6 +45,11 @@ const alternatives = z.tuple([
 ])
 const timeoutMs = 240_000
 
+export type CompileOptions = {
+  fixedRange?: boolean
+  preference?: { objective: 'reserve' | 'depth'; maxError: number }
+}
+
 export function snapshotExpired(basis: Snapshot, now = Date.now()) {
   return (
     basis.observedAt !== null && now - Date.parse(basis.observedAt) >= timeoutMs
@@ -136,6 +141,7 @@ export function quantize(
 export async function compileContour(
   request: CompileRequest,
   basis: Snapshot,
+  options: CompileOptions = {},
 ): Promise<CompileResult> {
   const started = performance.now()
   const { pointsOutside, anchorPoint } = {
@@ -190,6 +196,12 @@ export async function compileContour(
   }
   try {
     candidates = candidatesFor(basis, request)
+    if (options.fixedRange) {
+      candidates = candidates.filter(
+        ({ lower, upper }) =>
+          lower <= basis.domain[0] && upper >= basis.domain[1],
+      )
+    }
     const payload = {
       study: {
         reserve: request.reserve,
@@ -205,6 +217,7 @@ export async function compileContour(
         existing: basis.existing,
       },
       candidates,
+      ...(options.preference ? { preference: options.preference } : {}),
     }
     const search = searchResult.parse(await callCompiler('/solve', payload))
     if (search.supports.length === 0) {
@@ -238,11 +251,9 @@ export async function compileContour(
     const plans = alternatives.parse(
       await callCompiler('/evaluate', {
         ...payload,
-        ...{
-          continuous: search.continuous,
-          failures: search.failures,
-          rounded,
-        },
+        continuous: search.continuous,
+        failures: search.failures,
+        rounded,
       }),
     )
     if (

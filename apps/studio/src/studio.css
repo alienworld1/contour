@@ -1102,3 +1102,193 @@ details summary {
   border-color: var(--positive);
   border-block-start: 2px solid var(--positive);
 }
+
+.committee-tabs {
+  display: none;
+}
+
+.committee-inspector {
+  min-width: 0;
+}
+
+.committee-inspector textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 0.25rem;
+  padding: 0.5rem;
+}
+
+.committee-inspector h3 {
+  font-weight: 650;
+}
+
+.committee-inspector p,
+.committee-inspector summary {
+  margin-block: 0.25rem;
+}
+
+.inferred-mandate ul,
+.committee-proposals details ul,
+.committee-brief ul {
+  list-style: disc;
+  padding-inline-start: 1.15rem;
+}
+
+.committee-role {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.role-mark {
+  fill: none;
+  stroke: var(--role-ink, var(--ink));
+  stroke-width: 1.65;
+  flex: none;
+}
+
+.cfo {
+  --role-ink: var(--persimmon-strong);
+}
+
+.maker {
+  --role-ink: var(--cobalt-strong);
+}
+
+.committee-proposals article + article {
+  border-top: 1px solid var(--line);
+  padding-block-start: 0.6rem;
+  margin-block-start: 0.6rem;
+}
+
+.committee-progress ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.65rem;
+  font-size: 0.75rem;
+}
+
+.committee-progress li[data-stage='pending'] {
+  color: var(--ink-muted);
+}
+
+.committee-progress li[data-stage='recorded'] {
+  font-weight: 650;
+}
+
+.committee-progress details ol {
+  display: block;
+  list-style: decimal;
+  padding-inline-start: 1.25rem;
+}
+
+.committee-error {
+  color: var(--negative);
+  padding-inline: 0.8rem;
+}
+
+.decision-plot {
+  border: 1px solid var(--line);
+  padding: 0.35rem;
+  margin-block: 0.55rem;
+}
+
+.decision-plot figcaption {
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+}
+
+.decision-plot svg {
+  width: 100%;
+}
+
+.decision-point {
+  fill: var(--role-ink, var(--ink-muted));
+  cursor: pointer;
+}
+
+.decision-point .active-point {
+  fill: var(--surface);
+  stroke: var(--role-ink, var(--ink));
+}
+
+.decision-point .decision-ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-dasharray: 2 2;
+}
+
+.committee-table {
+  overflow: auto;
+  max-inline-size: 100%;
+}
+
+.committee-table table {
+  min-inline-size: 29rem;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.committee-table caption {
+  text-align: start;
+  font-weight: 650;
+}
+
+.committee-table th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
+}
+
+.committee-table th button {
+  min-height: 1.5rem;
+  text-align: start;
+}
+
+.committee-table th[aria-sort='ascending'] button::after,
+.committee-table th[aria-sort='descending'] button::after {
+  content: ' ↑' / '';
+}
+
+.committee-table th[aria-sort='descending'] button::after {
+  content: ' ↓' / '';
+}
+
+.overlay-line {
+  fill: none;
+  stroke: var(--role-ink, var(--ink));
+  stroke-width: 2;
+}
+
+.legend-line.overlay-line {
+  border-top: 2px solid var(--role-ink, var(--ink));
+}
+
+.overlay-line.comparison {
+  stroke-dasharray: 5 4;
+  border-top-style: dashed;
+}
+
+@media (max-width: 56.2rem) {
+  .committee-tabs {
+    display: flex;
+    margin-block-end: 0.65rem;
+    border: 0;
+    padding: 0;
+  }
+
+  .committee-tabs label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+  }
+
+  [data-committee='compare'] .committee-canvas,
+  [data-committee='design'] .committee-inspector {
+    display: none;
+  }
+}

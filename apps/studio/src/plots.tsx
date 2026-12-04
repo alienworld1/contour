@@ -11,11 +11,13 @@ import { inventoryAt } from '../../../packages/contracts/geometry.ts'
 import type { Wall } from '../../../packages/contracts/geometry.ts'
 import { compact, editable, measure } from './study.ts'
 import { NumberField } from './mandate.tsx'
+import type { Overlay } from './committee.tsx'
 
 type Props = {
   basis: Snapshot
   study: Study
   plan?: Plan
+  overlays?: Overlay[]
   stale: boolean
   wall?: Wall
   selected: string
@@ -30,6 +32,7 @@ export function Plots({
   basis,
   study,
   plan,
+  overlays = [],
   stale,
   wall,
   selected,
@@ -76,6 +79,9 @@ export function Plots({
     ...requested.map((p) => p.value),
     ...basis.domain.map((p) => holdValue(basis, p)),
     ...(plan?.curve.map((p) => p.compiled) ?? []),
+    ...overlays.flatMap(({ plan }) =>
+      plan.curve.map(({ compiled }) => compiled),
+    ),
     ...(wall ? [wall.attempted] : []),
   ]
   const pad = Math.max(
@@ -92,6 +98,9 @@ export function Plots({
       ...basis.domain,
       ...(basis.existing ?? []).flatMap((r) => [r.lower, r.upper]),
       ...(plan?.proposed ?? []).flatMap((r) => [r.lower, r.upper]),
+      ...overlays.flatMap(({ plan }) =>
+        plan.proposed.flatMap(({ lower, upper }) => [lower, upper]),
+      ),
     ]),
   ].sort((a, b) => a - b)
   const slices = prices.slice(0, -1).map((start, i) => {
@@ -101,15 +110,45 @@ export function Plots({
     const added =
       plan?.proposed.find((r) => r.lower <= start && start < r.upper)
         ?.liquidity ?? 0
-    return { start, end: prices[i + 1], existing, added }
+    const compared = overlays.map(
+      ({ plan }) =>
+        plan.proposed.find(
+          ({ lower, upper }) => lower <= start && start < upper,
+        )?.liquidity ?? 0,
+    )
+    return { start, end: prices[i + 1], existing, added, compared }
   })
   const depth = scaleLinear(
-    [0, Math.max(1, ...slices.map((r) => r.existing + r.added))],
+    [
+      0,
+      Math.max(
+        1,
+        ...slices.map((r) => r.existing + Math.max(r.added, ...r.compared)),
+      ),
+    ],
     [98, 16],
   )
   const inventory = plan && !stale ? inventoryAt(plan, cursor) : null
   const quote = basis.quote.symbol
   const unit = quote + ' per ' + basis.base.symbol
+  function payoffLine(allocation: Plan) {
+    return allocation.curve
+      .map(
+        (p) => `${price(p.price).toFixed(2)},${value(p.compiled).toFixed(2)}`,
+      )
+      .join(' ')
+  }
+  function overlayLegend() {
+    return overlays.map((layer, index) => (
+      <li key={layer.plan.planId}>
+        <span
+          aria-hidden="true"
+          className={`legend-line overlay-line ${layer.style}${index ? ' comparison' : ''}`}
+        />
+        {layer.label} · {layer.plan.planId.slice(0, 6)}
+      </li>
+    ))
+  }
 
   useEffect(() => {
     const node = canvas.current
@@ -163,12 +202,13 @@ export function Plots({
             <li>
               <span className="legend-line request" /> Requested
             </li>
-            {plan && (
+            {plan && !overlays.length && (
               <li>
                 <span className="legend-line compiled" />
                 {stale ? 'Previous result · updating' : 'Compiled principal'}
               </li>
             )}
+            {overlayLegend()}
             {wall && (
               <li>
                 <span className="legend-line attempted" /> Attempted target
@@ -252,18 +292,21 @@ export function Plots({
               .map((p) => `${price(p)},${value(holdValue(basis, p))}`)
               .join(' ')}
           />
-          {plan && (
+          {plan && !overlays.length && (
             <polyline
               data-testid="compiled-curve"
               className={`compiled-line${stale ? ' previous' : ''}`}
-              points={plan.curve
-                .map(
-                  (p) =>
-                    `${price(p.price).toFixed(2)},${value(p.compiled).toFixed(2)}`,
-                )
-                .join(' ')}
+              points={payoffLine(plan)}
             />
           )}
+          {overlays.map((layer, index) => (
+            <polyline
+              key={layer.plan.planId}
+              data-testid="committee-payoff-overlay"
+              className={`overlay-line ${layer.style}${index ? ' comparison' : ''}`}
+              points={payoffLine(layer.plan)}
+            />
+          ))}
           <line
             className="cursor-line"
             x1={price(cursor)}
@@ -393,12 +436,13 @@ export function Plots({
                 <span className="legend-block existing" /> Existing pool
               </li>
             )}
-            {plan && (
+            {plan && !overlays.length && (
               <li>
                 <span className="legend-block added" />
                 {stale ? 'Previous addition' : 'Proposed addition'}
               </li>
             )}
+            {overlayLegend()}
           </ul>
         </figcaption>
         <svg
@@ -451,7 +495,7 @@ export function Plots({
                   height={98 - depth(r.existing)}
                 />
               )}
-              {r.added > 0 && (
+              {r.added > 0 && !overlays.length && (
                 <rect
                   className={`range-area${stale ? ' previous' : ''}`}
                   x={price(r.start)}
@@ -462,6 +506,22 @@ export function Plots({
               )}
             </g>
           ))}
+          {overlays.map((layer, index) => {
+            const shape = slices
+              .map(
+                ({ start, end, existing, compared }, slice) =>
+                  `${slice === 0 ? 'M' : 'L'}${price(start)},${depth(existing + compared[index])}H${price(end)}`,
+              )
+              .join('')
+            return (
+              <path
+                key={layer.plan.planId}
+                d={shape}
+                data-testid="committee-liquidity-overlay"
+                className={`overlay-line ${layer.style}${index ? ' comparison' : ''}`}
+              />
+            )
+          })}
           {study.depth.kind === 'band' &&
             study.depth.lower < study.depth.upper && (
               <rect

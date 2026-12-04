@@ -18,6 +18,8 @@ For Sepolia deployment, select the Sepolia pool and choose **Connect wallet**. C
 
 Fastify binds each study to a bounded pool snapshot. SciPy HiGHS compares tick-aligned allocations against the reserve, pinned checkpoints and market capacity. Studio displays plans after rechecking their integer token commitments.
 
+To use the Liquidity Committee, set `GEMINI_API_KEY` and `GEMINI_MODEL` in your local `.env` for a Gemini Developer API free-tier project. Use synthetic or public testnet inputs. When Studio binds outside loopback, also set `CONTOUR_COMMITTEE_CODE`. Open **Convene Committee**, confirm the mandate and compare the CFO and Market Maker proposals on the canvas. A selected Sepolia plan still needs wallet review and approval.
+
 Run `pnpm test` for numerical and live compiler pipeline tests. Install Chromium with `pnpm exec playwright install chromium`, then run `pnpm test:browser`. For a local production preview, run `pnpm build` and `pnpm start`. The Docker image serves that profile on port 4174 with readiness at `/healthz`.
 
 ## Testnet and service verification
@@ -25,6 +27,7 @@ Run `pnpm test` for numerical and live compiler pipeline tests. Install Chromium
 Run `pnpm smoke:chains` for deployment, pool, tick, quote, and HBAR precision checks. `SEPOLIA_RPC_URL` and `HEDERA_RPC_URL` can override the public read endpoints. The smoke commands read credentials from a local `.env`. Use dedicated testnet accounts and the names in [.env.example](.env.example).
 
 - `CONTOUR_LIVE_SEPOLIA=1 pnpm exec playwright test tests/browser/sepolia-live.spec.ts` runs the Studio wallet journey with the dedicated Sepolia smoke account in `.env`. It expects at least 9.7 test USDC, zero WETH, sufficient test ETH, and an RPC that supports `eth_simulateV1`. It caps the planned debit at 0.7 test USDC and the transaction fee budget at 0.005 test ETH. Use `CONTOUR_SEPOLIA_MINT` with a known mint hash to recover and remove that test’s positions.
+- `CONTOUR_LIVE_COMMITTEE=1 pnpm exec playwright test tests/browser/committee.spec.ts` verifies the live advisory journey. With the compiler running, `pnpm benchmark:committee --live competing` compares the four methods on frozen inputs and reports which cases used Gemini.
 - `pnpm smoke:sepolia --execute` batch-mints and removes two ranges in the pinned Sepolia USDC/WETH pool. It uses at most 1 test USDC and a 0.005 test ETH gas budget.
 - `pnpm smoke:saucerswap --execute` verifies the required account token associations, mints one range in the pinned Hedera Testnet WHBAR/SAUCE pool, and withdraws the position. It uses 0.1 test HBAR of liquidity principal plus the protocol mint fee and network fees. The payable amount is capped at 2 test HBAR. The relay simulation returned `INVALID_NFT_ID` despite the position manager’s next serial matching the HTS collection. The verified write path uses native Hiero contract transactions.
 - `pnpm smoke:hcs --execute` submits a smoke message and checks the exact payload through Mirror Node. Set `HCS_TOPIC_ID` to reuse a topic with submit access. Otherwise the script creates a restricted topic.

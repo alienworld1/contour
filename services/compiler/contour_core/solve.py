@@ -7,7 +7,7 @@ from numpy.typing import NDArray
 from scipy.optimize import linprog
 
 if TYPE_CHECKING:
-    from .api import Basis, Candidate, EvaluationInput, Study
+    from .api import Basis, Candidate, EvaluationInput, Preference, Study
 
 TOL = 1e-10
 CEILINGS = range(4)
@@ -257,7 +257,10 @@ class Model:
 
 
 def optimize(
-    basis: "Basis", study: "Study", candidates: list["Candidate"]
+    basis: "Basis",
+    study: "Study",
+    candidates: list["Candidate"],
+    preference: "Preference | None" = None,
 ) -> dict[str, object]:
     model = Model(basis, study, candidates)
     problem = model.constraints()
@@ -299,6 +302,34 @@ def optimize(
     ]
     all_bounds = np.r_[bp, fixed_bounds]
     capital = assets.sum(axis=0)
+    secondary = capital
+    depth_coefficients, existing_capacity = [], []
+    if preference and preference.objective == "reserve":
+        secondary = assets[1]
+    elif preference:
+        secondary = -np.array(
+            [float(c.lower <= model.spot < c.upper) for c in candidates]
+        )
+        for direction, _, net, bound, _ in model.trades:
+            # Optimize the weakest direction inside the required movement limit.
+            # Rounded alternatives are ranked by actual terminal movement below.
+            lo, hi = sorted((model.spot, (model.spot + bound) / 2))
+            depth_coefficients.append(
+                [
+                    overlap(direction, lo, hi, r.lower, r.upper) * model.liq_scale / net
+                    for r in candidates
+                ]
+            )
+            existing_capacity.append(
+                sum(
+                    liq * overlap(direction, lo, hi, a, b)
+                    for a, b, liq in model.existing
+                )
+                / net
+            )
+        if model.band:
+            depth_coefficients = [row for row, _ in model.rows]
+            existing_capacity = [0.0] * len(depth_coefficients)
     supports = []
     best: list[float | None] = [None] * 4
     failures = []
@@ -344,20 +375,44 @@ def optimize(
                 if not result.success or not np.isfinite(result.x).all():
                     numerical = True
                     continue
-                # Keep the minimax optimum, then spend the least quote-equivalent capital.
-                # Fixed canonical column order resolves remaining solver degeneracy.
+                # Explicit payoff latitude permits a different soft objective.
+                # The same hard rows apply to both passes.
                 if monotonic() >= deadline:
                     numerical = True
                     continue
-                tied = linprog(
-                    np.r_[capital[list(support)], 0],
-                    A_ub=matrix,
-                    b_ub=all_bounds,
-                    bounds=[(0, None)] * size + [(0, float(max(0, result.fun)))],
-                    method="highs",
-                    options=options,
+                error_limit = float(max(0, result.fun))
+                objective = capital
+                fit = error_limit
+                preference_applies = (
+                    preference and fit <= preference.maxError / model.scale
                 )
-                values = np.maximum(0, (tied.x if tied.success else result.x)[:-1])
+                if preference_applies and preference:
+                    error_limit = preference.maxError / model.scale
+                    objective = secondary
+                if preference_applies and depth_coefficients:
+                    depth_matrix = np.c_[
+                        -np.array(depth_coefficients)[:, list(support)],
+                        np.zeros(len(depth_coefficients)),
+                        np.ones(len(depth_coefficients)),
+                    ]
+                    tied = linprog(
+                        np.r_[np.zeros(size + 1), -1],
+                        A_ub=np.r_[np.c_[matrix, np.zeros(len(matrix))], depth_matrix],
+                        b_ub=np.r_[all_bounds, existing_capacity],
+                        bounds=[(0, None)] * size + [(0, error_limit), (0, None)],
+                        method="highs",
+                        options=options,
+                    )
+                else:
+                    tied = linprog(
+                        np.r_[objective[list(support)], 0],
+                        A_ub=matrix,
+                        b_ub=all_bounds,
+                        bounds=[(0, None)] * size + [(0, error_limit)],
+                        method="highs",
+                        options=options,
+                    )
+                values = np.maximum(0, (tied.x if tied.success else result.x)[:size])
             liquidity = values * model.liq_scale
             error = float(
                 np.max(
@@ -456,6 +511,13 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
             continue
         cost = (model.base - free_base) * model.spot + model.quote - free_quote
         maximum = float(np.max(np.abs(errors), initial=0))
+        depth_score = (
+            -max(trade["move"] for trade in trades)
+            if trades
+            else min(liq for _, _, liq in segments(intervals, *model.band))
+            if model.band
+            else sum(liq for lo, hi, liq in intervals if lo <= model.spot < hi)
+        )
         options.append(
             (
                 maximum,
@@ -470,6 +532,7 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
                 errors,
                 intervals,
                 trades,
+                depth_score,
             )
         )
 
@@ -492,6 +555,18 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
             if option[0] <= minimum + max(model.scale * 4e-14, 1e-12)
         ]
         choice = min(near, key=lambda option: option[1:4])
+        if payload.preference:
+            eligible = [
+                option
+                for option in possible
+                if option[0]
+                <= payload.preference.maxError + max(model.scale * 4e-14, 1e-12)
+            ]
+            if eligible:
+                metric = 6 if payload.preference.objective == "reserve" else 12
+                choice = min(
+                    eligible, key=lambda option: (-option[metric], *option[:4])
+                )
         (
             maximum,
             _,
@@ -505,6 +580,7 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
             errors,
             intervals,
             trades,
+            _,
         ) = choice
         lo, hi = model.basis.domain
         samples = np.unique(
@@ -527,7 +603,9 @@ def evaluate(payload: "EvaluationInput") -> list[object]:
             {
                 **rounded.model_dump(exclude={"continuousError"}),
                 "status": "compiled",
-                "continuousError": payload.continuous[ceiling],
+                "continuousError": rounded.continuousError
+                if payload.preference
+                else payload.continuous[ceiling],
                 "maxError": maximum,
                 "freeBase": free_base,
                 "freeQuote": free_quote,

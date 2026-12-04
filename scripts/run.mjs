@@ -32,6 +32,16 @@ const env = {
   OPENBLAS_NUM_THREADS: '1',
   OMP_NUM_THREADS: '1',
 }
+const committee = {}
+for (const name of [
+  'GEMINI_API_KEY',
+  'GEMINI_MODEL',
+  'CONTOUR_COMMITTEE_CODE',
+  'CONTOUR_COMMITTEE_DAILY_CALLS',
+]) {
+  if (mode !== 'test') committee[name] = env[name] ?? localSettings[name] ?? ''
+  delete env[name]
+}
 
 const services = new Set()
 let stopping = false
@@ -98,7 +108,9 @@ async function run() {
     { cwd: project },
   )
   await ready(compilerPort)
-  launch(process.execPath, ['apps/server/index.ts'])
+  launch(process.execPath, ['apps/server/index.ts'], {
+    env: { ...env, ...committee },
+  })
   await ready(gatewayPort)
 
   if (mode === 'dev') {
@@ -106,7 +118,7 @@ async function run() {
   } else if (mode === 'test') {
     const apiTests = launch(
       process.execPath,
-      ['--test', 'tests/compile.test.ts'],
+      ['--test', 'tests/compile.test.ts', 'tests/committee.test.ts'],
       {},
       false,
     )

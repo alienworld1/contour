@@ -12,6 +12,8 @@ import type {
   Study,
 } from '../../../packages/contracts/compile.ts'
 import { checkpointWall } from '../../../packages/contracts/geometry.ts'
+import { committeeRequest } from '../../../packages/contracts/committee.ts'
+import type { Preferences } from '../../../packages/contracts/committee.ts'
 import {
   AmountField,
   Capacity,
@@ -23,6 +25,14 @@ import {
   useSnapshotAge,
 } from './mandate.tsx'
 import { Plots } from './plots.tsx'
+import {
+  CommitteeResults,
+  MandateDraft,
+  MandatePreferences,
+  depthLabel,
+  overlayFor,
+} from './committee.tsx'
+import { useCommittee } from './committee-state.ts'
 import {
   createHistory,
   editable,
@@ -82,6 +92,25 @@ export function Studio() {
   const [cursor, setCursor] = useState(basis.spot)
   const presetDialog = useRef<HTMLDialogElement>(null)
   const startDesign = useRef<HTMLButtonElement>(null)
+  const committeeButton = useRef<HTMLButtonElement>(null)
+  const descriptionField = useRef<HTMLTextAreaElement>(null)
+  const preferencesForm = useRef<HTMLDivElement>(null)
+  const [committeeOpen, setCommitteeOpen] = useState(false)
+  const [committeeTab, setCommitteeTab] = useState<'design' | 'compare'>(
+    'compare',
+  )
+  const [description, setDescription] = useState('')
+  const [preferences, setPreferences] = useState<Preferences>({
+    priority: null,
+    payoffLatitude: '0',
+    unresolved: [],
+  })
+  const [viewPlan, setViewPlan] = useState<{ runId: string; planId: string }>()
+  const [comparePlan, setComparePlan] = useState<{
+    runId: string
+    planId: string
+  }>()
+  const committee = useCommittee(committeeOpen)
   const id = useRef(
     Math.max(
       0,
@@ -114,6 +143,38 @@ export function Studio() {
       (option?.status === 'compiled' ? undefined : option))
   const updating = !compilation.active && !expired && !compilation.validation
   const visiblePlan = plan ?? (updating ? priorPlan : undefined)
+  const run = committee.entry
+  const staleRun = Boolean(
+    run &&
+    (expired ||
+      run.request.design.snapshotId !== basis.id ||
+      run.request.design.revision !== history.revision ||
+      JSON.stringify(run.request.preferences) !== JSON.stringify(preferences)),
+  )
+  const decided =
+    run?.decision?.kind === 'SELECT' || run?.decision?.kind === 'HOLD'
+      ? run.decision.planId
+      : undefined
+  const activeId =
+    run && viewPlan?.runId === run.id
+      ? viewPlan.planId
+      : (decided ?? run?.proposals[0]?.planId ?? run?.plans.at(-1)?.planId)
+  const comparisonId =
+    run && comparePlan?.runId === run.id && comparePlan.planId !== activeId
+      ? comparePlan.planId
+      : undefined
+  const overlays =
+    committeeOpen && run && !staleRun
+      ? [activeId, comparisonId].flatMap((id) => {
+          const allocation = run.plans.find(({ planId }) => planId === id)
+          return allocation ? [overlayFor(run, allocation)] : []
+        })
+      : []
+  const walletCandidate = committeeOpen
+    ? !staleRun && run?.status === 'complete' && run.decision?.kind === 'SELECT'
+      ? run.plans.find(({ planId }) => planId === decided)
+      : undefined
+    : plan
   const selectedPoint =
     study.checkpoints.find((point) => point.id === selected) ??
     study.checkpoints[0]
@@ -303,6 +364,73 @@ export function Studio() {
           ? 'Read-only account balances · Evaluation only'
           : 'Example balances · Evaluation only'
 
+  const submission = committeeRequest.safeParse({
+    schemaVersion: 1,
+    design: {
+      ...study,
+      schemaVersion: 2,
+      snapshotId: basis.id,
+      revision: history.revision,
+    },
+    preferences,
+  })
+  const draft =
+    committee.draft?.snapshotId === basis.id &&
+    committee.draft.revision === history.revision
+      ? committee.draft.value
+      : undefined
+
+  function openCommittee() {
+    presetDialog.current?.close()
+    setCommitteeOpen(true)
+    setCommitteeTab('compare')
+    requestAnimationFrame(() => descriptionField.current?.focus())
+  }
+
+  function closeCommittee(field?: string) {
+    setCommitteeOpen(false)
+    requestAnimationFrame(() => {
+      const selector = {
+        checkpoints: '.point-select',
+        reserve: '#studio-reserve input',
+        depth: '#studio-depth select',
+        ceiling: '.detents button',
+        priority: '#committee-priorities select',
+        payoffLatitude: '#committee-priorities input',
+      }[field ?? '']
+      if (selector) {
+        const target = document.querySelector<HTMLElement>(selector)
+        if (target) {
+          target.focus()
+          return
+        }
+      }
+      committeeButton.current?.focus()
+    })
+  }
+
+  function applyDraft() {
+    if (!draft) return
+    const checkpoints = draft.checkpoints?.map((point) => ({
+      ...point,
+      id: 'point-' + ++id.current,
+    }))
+    edit((current) => ({
+      ...current,
+      reserve: draft.reserve ?? current.reserve,
+      ceiling: draft.ceiling ?? current.ceiling,
+      depth: draft.depth ?? current.depth,
+      checkpoints: checkpoints ?? current.checkpoints,
+    }))
+    setPreferences((current) => ({
+      priority: draft.priority ?? current.priority,
+      payoffLatitude: draft.payoffLatitude ?? current.payoffLatitude,
+      unresolved: draft.unresolved,
+    }))
+    committee.setDraft(undefined)
+    closeCommittee('priority')
+  }
+
   return (
     <>
       <header className="global-header">
@@ -420,6 +548,16 @@ export function Studio() {
             >
               Redo
             </button>
+            <button
+              ref={committeeButton}
+              className="quiet-action"
+              type="button"
+              onClick={() =>
+                committeeOpen ? closeCommittee() : openCommittee()
+              }
+            >
+              {committeeOpen ? 'Back to design' : 'Convene Committee'}
+            </button>
           </div>
           <details className="context-control">
             <summary>Pool context</summary>
@@ -514,8 +652,8 @@ export function Studio() {
           account={wallet.identity?.account}
           chain={wallet.identity?.chain}
           design={
-            walletBasis && plan?.positions.length
-              ? { basis, plan, study, name }
+            walletBasis && walletCandidate?.positions.length
+              ? { basis, plan: walletCandidate, study, name }
               : undefined
           }
         />
@@ -523,7 +661,9 @@ export function Studio() {
           ref={presetDialog}
           className="preset-dialog"
           aria-labelledby="template-title"
-          onClose={() => startDesign.current?.focus()}
+          onClose={() => {
+            if (!committeeOpen) startDesign.current?.focus()
+          }}
         >
           <div className="inline-controls">
             <h2 id="template-title">Start design</h2>
@@ -586,14 +726,45 @@ export function Studio() {
           >
             Start blank
           </button>
+          <button
+            className="quiet-action"
+            type="button"
+            onClick={openCommittee}
+          >
+            Describe mandate
+          </button>
         </dialog>
-        <div className="studio-grid">
-          <section aria-label="Study canvas" className="min-w-0">
+        {committeeOpen && (
+          <fieldset className="committee-tabs toolbar-buttons">
+            <legend className="sr-only">Committee view</legend>
+            {(['design', 'compare'] as const).map((view) => (
+              <label key={view} className="quiet-action">
+                <input
+                  type="radio"
+                  name="committee-view"
+                  value={view}
+                  checked={committeeTab === view}
+                  onChange={() => setCommitteeTab(view)}
+                />
+                {view === 'design' ? 'Design' : 'Compare'}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div
+          className="studio-grid"
+          data-committee={committeeOpen ? committeeTab : undefined}
+        >
+          <section
+            aria-label="Study canvas"
+            className="min-w-0 committee-canvas"
+          >
             <Plots
               basis={basis}
               study={study}
-              plan={visiblePlan}
-              stale={!plan && Boolean(visiblePlan)}
+              plan={overlays[0]?.plan ?? visiblePlan}
+              overlays={overlays}
+              stale={!overlays.length && !plan && Boolean(visiblePlan)}
               wall={wall}
               selected={selectedPoint?.id ?? ''}
               cursor={cursor}
@@ -667,7 +838,13 @@ export function Studio() {
                 </div>
               </section>
             )}
-            {plan ? (
+            {overlays[0] ? (
+              <Inventory
+                basis={basis}
+                plan={overlays[0].plan}
+                cursor={cursor}
+              />
+            ) : plan ? (
               <>
                 <Inventory basis={basis} plan={plan} cursor={cursor} />
                 {compilation.active?.result && (
@@ -685,98 +862,283 @@ export function Studio() {
               </p>
             )}
           </section>
-          <aside className="inspector" aria-labelledby="mandate-heading">
-            <div className="inspector-heading">
-              <h2 id="mandate-heading">Mandate</h2>
-              <span>
-                {basis.account ? 'Account balances' : 'Example balances'}
-              </span>
-            </div>
-            <dl className="balances">
-              <div>
-                <dt>Starting base</dt>
-                <dd>
-                  {measure.format(tokenAmount(basis.base))} {basis.base.symbol}
-                </dd>
+          {committeeOpen ? (
+            <aside
+              className="inspector committee-inspector"
+              aria-labelledby="committee-heading"
+            >
+              <div className="inspector-heading">
+                <h2 id="committee-heading">Liquidity Committee</h2>
               </div>
-              <div>
-                <dt>Starting quote</dt>
-                <dd>
-                  {measure.format(tokenAmount(basis.quote))} {quote}
-                </dd>
+              <form
+                className="form-section"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void committee.interpret(
+                    description,
+                    basis.id,
+                    history.revision,
+                  )
+                }}
+              >
+                <label className="field">
+                  <span>Describe mandate</span>
+                  <textarea
+                    ref={descriptionField}
+                    value={description}
+                    maxLength={1200}
+                    rows={3}
+                    onChange={(event) =>
+                      setDescription(event.currentTarget.value)
+                    }
+                  />
+                </label>
+                {committee.availability?.accessCode && (
+                  <label className="field">
+                    <span>Committee access code</span>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={committee.code}
+                      onChange={(event) =>
+                        committee.setCode(event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                )}
+                <button
+                  type="submit"
+                  className="quiet-action"
+                  disabled={
+                    !committee.availability?.enabled ||
+                    Boolean(committee.task) ||
+                    run?.status === 'running' ||
+                    expired ||
+                    description.trim().length < 8
+                  }
+                >
+                  {committee.task === 'parse' ? 'Interpreting…' : 'Interpret'}
+                </button>
+                {committee.availability?.enabled === false && (
+                  <p>Committee unavailable. Continue with the manual design.</p>
+                )}
+              </form>
+              {draft && (
+                <MandateDraft
+                  draft={draft}
+                  basis={basis}
+                  apply={applyDraft}
+                  dismiss={() => committee.setDraft(undefined)}
+                />
+              )}
+              <div ref={preferencesForm}>
+                <MandatePreferences
+                  preferences={preferences}
+                  quote={quote}
+                  change={setPreferences}
+                />
               </div>
-              {basis.gas && (
+              <section className="form-section committee-brief">
+                <h3>Confirm mandate</h3>
+                <p>
+                  {study.reserve} {quote} required reserve · {study.ceiling}{' '}
+                  positions maximum
+                </p>
+                <p>{depthLabel(study.depth, basis)}</p>
+                <details>
+                  <summary>Checkpoints and balances</summary>
+                  <p>
+                    {measure.format(tokenAmount(basis.base))}{' '}
+                    {basis.base.symbol} ·{' '}
+                    {measure.format(tokenAmount(basis.quote))} {quote}
+                  </p>
+                  <ul>
+                    {study.checkpoints.map((point) => (
+                      <li key={point.id}>
+                        {point.target} {quote} at {measure.format(point.price)}{' '}
+                        ·{' '}
+                        {point.pinned
+                          ? `Required ± ${point.tolerance} ${quote}`
+                          : 'Soft target'}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                <div className="toolbar-buttons">
+                  <button
+                    type="button"
+                    className="quiet-action primary-action"
+                    disabled={
+                      !submission.success ||
+                      expired ||
+                      !committee.availability?.enabled ||
+                      Boolean(committee.task) ||
+                      run?.status === 'running' ||
+                      Boolean(draft)
+                    }
+                    onClick={() => {
+                      if (submission.success)
+                        void committee.convene(submission.data)
+                    }}
+                  >
+                    {committee.task === 'convene'
+                      ? 'Convening…'
+                      : 'Confirm and convene'}
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet-action"
+                    onClick={() => closeCommittee('checkpoints')}
+                  >
+                    Edit mandate
+                  </button>
+                </div>
+                {!submission.success && (
+                  <p>{submission.error.issues[0]?.message}</p>
+                )}
+                {committee.message && <p role="status">{committee.message}</p>}
+                {committee.pollingPaused && (
+                  <div role="status">
+                    <p>{committee.pollingPaused}</p>
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      onClick={committee.retryPolling}
+                    >
+                      Retry updates
+                    </button>
+                  </div>
+                )}
+              </section>
+              {run && (
+                <CommitteeResults
+                  run={run}
+                  stale={staleRun}
+                  walletReview={walletBasis}
+                  active={activeId}
+                  comparison={comparisonId}
+                  select={(planId) => setViewPlan({ runId: run.id, planId })}
+                  compare={(planId) =>
+                    setComparePlan(
+                      planId ? { runId: run.id, planId } : undefined,
+                    )
+                  }
+                  clarify={(field) => {
+                    if (field === 'priority' || field === 'payoffLatitude')
+                      preferencesForm.current
+                        ?.querySelector<HTMLElement>(
+                          field === 'priority' ? 'select' : 'input',
+                        )
+                        ?.focus()
+                    else closeCommittee(field)
+                  }}
+                />
+              )}
+            </aside>
+          ) : (
+            <aside className="inspector" aria-labelledby="mandate-heading">
+              <div className="inspector-heading">
+                <h2 id="mandate-heading">Mandate</h2>
+                <span>
+                  {basis.account ? 'Account balances' : 'Example balances'}
+                </span>
+              </div>
+              <dl className="balances">
                 <div>
-                  <dt>Native gas balance</dt>
+                  <dt>Starting base</dt>
                   <dd>
-                    {measure.format(Number(basis.gas.amount))}{' '}
-                    {basis.gas.symbol}
+                    {measure.format(tokenAmount(basis.base))}{' '}
+                    {basis.base.symbol}
                   </dd>
                 </div>
-              )}
-            </dl>
-            <div className="form-section">
-              <AmountField
-                label="Quote reserve minimum"
-                value={study.reserve}
-                unit={quote}
-                onChange={(reserve) =>
-                  edit((current) => ({ ...current, reserve }), 'reserve')
-                }
-                onBlur={() => dispatch({ type: 'endEdit' })}
+                <div>
+                  <dt>Starting quote</dt>
+                  <dd>
+                    {measure.format(tokenAmount(basis.quote))} {quote}
+                  </dd>
+                </div>
+                {basis.gas && (
+                  <div>
+                    <dt>Native gas balance</dt>
+                    <dd>
+                      {measure.format(Number(basis.gas.amount))}{' '}
+                      {basis.gas.symbol}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              <div className="form-section" id="studio-reserve">
+                <AmountField
+                  label="Quote reserve minimum"
+                  value={study.reserve}
+                  unit={quote}
+                  onChange={(reserve) =>
+                    edit((current) => ({ ...current, reserve }), 'reserve')
+                  }
+                  onBlur={() => dispatch({ type: 'endEdit' })}
+                />
+              </div>
+              <Checkpoints
+                basis={basis}
+                points={study.checkpoints}
+                plan={plan}
+                selected={selectedPoint?.id ?? ''}
+                select={setSelected}
+                edit={editPoint}
+                add={addPoint}
+                remove={(pointId) => {
+                  edit((current) => ({
+                    ...current,
+                    checkpoints: current.checkpoints.filter(
+                      ({ id }) => id !== pointId,
+                    ),
+                  }))
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLButtonElement>('.point-select')
+                      ?.focus(),
+                  )
+                }}
+                endEdit={() => dispatch({ type: 'endEdit' })}
               />
-            </div>
-            <Checkpoints
-              basis={basis}
-              points={study.checkpoints}
-              plan={plan}
-              selected={selectedPoint?.id ?? ''}
-              select={setSelected}
-              edit={editPoint}
-              add={addPoint}
-              remove={(pointId) => {
-                edit((current) => ({
-                  ...current,
-                  checkpoints: current.checkpoints.filter(
-                    ({ id }) => id !== pointId,
-                  ),
-                }))
-                requestAnimationFrame(() =>
-                  document
-                    .querySelector<HTMLButtonElement>('.point-select')
-                    ?.focus(),
-                )
-              }}
-              endEdit={() => dispatch({ type: 'endEdit' })}
-            />
-            <Capacity
-              basis={basis}
-              depth={study.depth}
-              change={(depth, key) =>
-                edit((current) => ({ ...current, depth }), key)
-              }
-              endEdit={() => dispatch({ type: 'endEdit' })}
-            />
-            <Resolution
-              result={compilation.active?.result}
-              ceiling={study.ceiling}
-              change={(ceiling) =>
-                edit((current) =>
-                  current.ceiling === ceiling
-                    ? current
-                    : { ...current, ceiling },
-                )
-              }
-            />
-            <CompileStatus
-              active={problem}
-              plan={plan}
-              ceiling={study.ceiling}
-              validation={compilation.validation}
-              retry={() => dispatch({ type: 'retry' })}
-              pause={dragging}
-            />
-          </aside>
+              <div id="studio-depth">
+                <Capacity
+                  basis={basis}
+                  depth={study.depth}
+                  change={(depth, key) =>
+                    edit((current) => ({ ...current, depth }), key)
+                  }
+                  endEdit={() => dispatch({ type: 'endEdit' })}
+                />
+              </div>
+              <Resolution
+                result={compilation.active?.result}
+                ceiling={study.ceiling}
+                change={(ceiling) =>
+                  edit((current) =>
+                    current.ceiling === ceiling
+                      ? current
+                      : { ...current, ceiling },
+                  )
+                }
+              />
+              <CompileStatus
+                active={problem}
+                plan={plan}
+                ceiling={study.ceiling}
+                validation={compilation.validation}
+                retry={() => dispatch({ type: 'retry' })}
+                pause={dragging}
+              />
+              {preferences.unresolved.length > 0 && (
+                <MandatePreferences
+                  preferences={preferences}
+                  quote={quote}
+                  change={setPreferences}
+                />
+              )}
+            </aside>
+          )}
         </div>
       </main>
     </>

@@ -93,10 +93,16 @@ class Study(Wire):
     depth: Annotated[NoDepth | TradeDepth | BandDepth, Field(discriminator="kind")]
 
 
+class Preference(Wire):
+    objective: Literal["reserve", "depth"]
+    maxError: Quantity
+
+
 class SolveInput(Wire):
     study: Study
     basis: Basis
     candidates: Annotated[list[Candidate], Field(max_length=8)]
+    preference: Preference | None = None
 
 
 class RoundedPosition(Candidate):
@@ -130,7 +136,9 @@ def health() -> dict[str, bool]:
 
 @app.post("/solve")
 def solve(payload: SolveInput) -> dict[str, object]:
-    return optimize(payload.basis, payload.study, payload.candidates)
+    return optimize(
+        payload.basis, payload.study, payload.candidates, payload.preference
+    )
 
 
 @app.post("/evaluate")

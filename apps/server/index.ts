@@ -16,6 +16,7 @@ import type { Plan, Snapshot, Study } from '../../packages/contracts/compile.ts'
 import { liveSnapshot } from '../../packages/protocol/pools.ts'
 import { getAddress, isAddress } from 'viem'
 import { z } from 'zod'
+import { registerCommittee } from './committee.ts'
 import {
   prepareWallet,
   walletReceiptRequest,
@@ -49,6 +50,29 @@ const walletPlans = new Map<
   string,
   { basis: Snapshot; plan: Plan; study: Study }
 >()
+function findBasis(id: string) {
+  if (id === example.id) return example
+  if (id === concavity.id) return concavity
+  return snapshots.get(id)
+}
+
+function registerPlan(basis: Snapshot, plan: Plan, study: Study) {
+  if (
+    basis.market !== 'sepolia' ||
+    basis.balances !== 'account' ||
+    !plan.positions.length
+  )
+    return
+  const key = basis.id + ':' + plan.planId
+  walletPlans.delete(key)
+  walletPlans.set(key, { basis, plan, study })
+  if (walletPlans.size > 256) {
+    const oldest = walletPlans.keys().next()
+    if (!oldest.done) walletPlans.delete(oldest.value)
+  }
+}
+
+registerCommittee(app, findBasis, registerPlan)
 const liveQuery = z.strictObject({
   market: z.enum(['sepolia', 'hedera']),
   address: z
@@ -116,30 +140,14 @@ app.post(
     }
     compiling += 1
     try {
-      const id = body.data.snapshotId
-      const basis =
-        id === example.id
-          ? example
-          : id === concavity.id
-            ? concavity
-            : snapshots.get(id)
+      const basis = findBasis(body.data.snapshotId)
       if (!basis)
         return reply
           .code(409)
           .send({ message: 'Pool snapshot expired. Refresh to recompile.' })
       const result = await compileContour(body.data, basis)
-      if (basis.market === 'sepolia' && basis.balances === 'account') {
-        const plan = result.alternatives[body.data.ceiling]
-        if (plan.status === 'compiled' && plan.positions.length) {
-          const key = basis.id + ':' + plan.planId
-          walletPlans.delete(key)
-          walletPlans.set(key, { basis, plan, study: body.data })
-          if (walletPlans.size > 256) {
-            const oldest = walletPlans.keys().next()
-            if (!oldest.done) walletPlans.delete(oldest.value)
-          }
-        }
-      }
+      const plan = result.alternatives[body.data.ceiling]
+      if (plan.status === 'compiled') registerPlan(basis, plan, body.data)
       return result
     } finally {
       compiling -= 1
