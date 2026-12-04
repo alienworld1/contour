@@ -15,12 +15,12 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
   await page.route('/api/mandate/parse', (route) =>
     route.fulfill({
       json: {
-        reserve: '4600',
+        reserve: '420',
         ceiling: 2,
         checkpoints: null,
         depth: null,
         priority: 'payoff',
-        payoffLatitude: '150',
+        payoffLatitude: '25',
         unresolved: [],
       },
     }),
@@ -28,7 +28,7 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
   let run: CommitteeRun | undefined
   await page.route('/api/committee', async (route) => {
     const confirmed: CommitteeRun['request'] = route.request().postDataJSON()
-    expect(confirmed.design.reserve).toBe('4600')
+    expect(confirmed.design.reserve).toBe('420')
     expect(confirmed.preferences.priority).toBe('payoff')
     const response = await request.post('/api/compile', {
       data: confirmed.design,
@@ -49,9 +49,9 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
       request: confirmed,
       context: {
         spot: example.spot,
-        quote: 'QUOTE',
-        base: 'BASE',
-        reference: 'Synthetic balances',
+        quote: 'USDC',
+        base: 'TOKEN',
+        reference: 'Local draft',
       },
       status: 'complete',
       events: [
@@ -93,21 +93,21 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
     route.fulfill({ json: run }),
   )
 
-  await page.goto('/')
+  await page.goto('/?market=draft')
   await page.getByRole('button', { name: 'Start design' }).click()
   await page.getByRole('button', { name: 'Describe mandate' }).click()
   await page
     .getByRole('textbox', { name: 'Describe mandate' })
-    .fill('Keep 4600 QUOTE and favor payoff fit.')
+    .fill('Keep 420 USDC and favor payoff fit.')
   await page.getByRole('button', { name: 'Interpret' }).click()
   await expect(
     page.getByRole('heading', { name: 'Inferred · confirm' }),
   ).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Confirm and convene' }),
-  ).toBeDisabled()
+  ).toHaveCount(0)
   await page.getByRole('button', { name: 'Apply and edit' }).click()
-  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('4600')
+  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('420')
 
   await page.getByRole('button', { name: 'Convene Committee' }).click()
   await page.getByRole('button', { name: 'Confirm and convene' }).click()
@@ -120,6 +120,7 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
   await expect(
     page.getByRole('heading', { name: 'Market Maker · Original' }),
   ).toBeVisible()
+  await expect(page.getByText('Evaluated frontier')).toBeVisible()
   const mover = page.getByRole('button', { name: 'Max movement (%)' })
   await mover.focus()
   await mover.press('Enter')
@@ -155,13 +156,49 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
     .toBe(360)
 
   await page.getByRole('button', { name: 'Back to design' }).click()
-  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('4600')
-  await page.getByLabel('Quote reserve minimum').fill('4700')
+  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('420')
+  await page.getByLabel('Quote reserve minimum').fill('460')
   await page.getByRole('button', { name: 'Convene Committee' }).click()
   await expect(
     page.getByRole('status').getByText(/mandate or snapshot changed/),
   ).toBeVisible()
   await expect(page.getByTestId('committee-payoff-overlay')).toHaveCount(0)
+})
+
+test('replays recorded Hedera SaucerSwap V2 + HCS session and inspects Evaluated frontier', async ({
+  page,
+}) => {
+  await page.goto('/?market=draft')
+  await page.getByRole('button', { name: 'Convene Committee' }).click()
+  const switcher = page.getByRole('region', {
+    name: 'Recorded verification sessions',
+  })
+  await expect(switcher).toBeVisible()
+  await switcher
+    .getByRole('button', { name: 'Hedera Testnet · SaucerSwap V2 + HCS' })
+    .click()
+  const receipt = page.getByRole('region', {
+    name: 'Hedera execution and HCS decision receipt',
+  })
+  await expect(receipt).toBeVisible()
+  await expect(
+    receipt.getByRole('link', { name: 'Mint #503' }),
+  ).toHaveAttribute('href', /hashscan.io\/testnet\/transaction/)
+  await expect(
+    receipt.getByRole('link', { name: 'Topic 0.0.11716777' }),
+  ).toBeVisible()
+  await expect(page.getByTestId('committee-payoff-overlay')).toBeVisible()
+
+  await switcher
+    .getByRole('button', {
+      name: 'Competing Objectives · Challenge & Revision',
+    })
+    .click()
+  await expect(page.getByText('Evaluated frontier')).toBeVisible()
+  await page.getByRole('button', { name: 'Return to active study' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Return to active study' }),
+  ).toHaveCount(0)
 })
 
 test('live Gemini draft and Committee decision in Studio', async ({ page }) => {
@@ -170,19 +207,19 @@ test('live Gemini draft and Committee decision in Studio', async ({ page }) => {
     'Requires a configured Gemini free-tier project.',
   )
   test.setTimeout(150_000)
-  await page.goto('/')
+  await page.goto('/?market=draft')
   await page.getByRole('button', { name: 'Convene Committee' }).click()
   await page
     .getByRole('textbox', { name: 'Describe mandate' })
     .fill(
-      'Keep at least 4500 QUOTE uncommitted. Use up to 2 LP positions. Prioritize payoff fit and allow 150 QUOTE of payoff latitude.',
+      'Keep at least 400 USDC uncommitted. Use up to 2 LP positions. Prioritize payoff fit and allow 25 USDC of payoff latitude.',
     )
   await page.getByRole('button', { name: 'Interpret' }).click()
   await expect(
     page.getByRole('heading', { name: 'Inferred · confirm' }),
   ).toBeVisible({ timeout: 20_000 })
   await page.getByRole('button', { name: 'Apply and edit' }).click()
-  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('4500')
+  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('400')
   await expect(page.getByTestId('compile-status')).toContainText('Compiled')
   await page.getByRole('button', { name: 'Convene Committee' }).click()
   await expect(
@@ -190,7 +227,7 @@ test('live Gemini draft and Committee decision in Studio', async ({ page }) => {
   ).toHaveValue('payoff')
   await expect(
     page.getByRole('textbox', { name: 'Payoff latitude', exact: true }),
-  ).toHaveValue('150')
+  ).toHaveValue('25')
   const completed = page.waitForResponse(
     async (response) =>
       /\/api\/committee\/[0-9a-f-]{36}$/.test(response.url()) &&
@@ -204,19 +241,9 @@ test('live Gemini draft and Committee decision in Studio', async ({ page }) => {
   )
   await page.getByRole('button', { name: 'Confirm and convene' }).click()
   const mandate = (await submission).postDataJSON()
-  expect(mandate.design.checkpoints).toHaveLength(2)
+  expect(mandate.design.checkpoints).toHaveLength(4)
   expect(mandate.design.depth.kind).toBe('trade')
   const final = await (await completed).json()
-  console.info(
-    JSON.stringify({
-      model: final.model,
-      decision: final.decision,
-      proposals: final.proposals,
-      challenges: final.challenges,
-      usage: final.usage,
-      message: final.message,
-    }),
-  )
   expect(
     final.decision?.kind,
     final.message ?? final.decision?.explanation,

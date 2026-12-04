@@ -9,7 +9,7 @@ test('public Studio offers advisory Hedera context without operator actions', as
   await page.route('/api/operator-status', (route) =>
     route.fulfill({ json: { enabled: false } }),
   )
-  await page.goto('/')
+  await page.goto('/?market=draft')
   await expect(
     page.getByRole('button', { name: 'Hedera activity' }),
   ).toHaveCount(0)
@@ -126,7 +126,7 @@ test('operator authorizes from the Studio and inspects the HCS receipt and separ
     expect(body.authorization).toEqual({
       recipient: address,
       maxTokens: ['100000000', '0'],
-      minQuote: '4500000000',
+      minQuote: '400000000',
       gasBuffer: '100000000',
       maxFees: '500000000',
       maxTransactions: 6,
@@ -164,7 +164,7 @@ test('operator authorizes from the Studio and inspects the HCS receipt and separ
       },
     })
   })
-  await page.goto('/')
+  await page.goto('/?market=draft')
   await page.getByRole('button', { name: 'Hedera activity' }).press('Enter')
   const sheet = page.getByRole('dialog', { name: 'Hedera activity' })
   await sheet.getByLabel('Private operator code').fill(code)
@@ -186,7 +186,7 @@ test('operator authorizes from the Studio and inspects the HCS receipt and separ
   for (const [label, value] of [
     ['Maximum WHBAR commitment', '1'],
     ['Maximum SAUCE commitment', '0'],
-    ['Minimum quote reserve (SAUCE)', '4500'],
+    ['Minimum quote reserve (SAUCE)', '400'],
     ['Minimum HBAR gas buffer', '1'],
     ['Maximum fees (HBAR)', '5'],
     ['Maximum positions', '2'],

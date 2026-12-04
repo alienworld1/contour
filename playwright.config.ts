@@ -4,6 +4,7 @@ const releaseUrl = process.env.CONTOUR_STUDIO_URL
 
 export default defineConfig({
   testDir: './tests/browser',
+  workers: 2,
   use: {
     ...devices['Desktop Chrome'],
     baseURL: releaseUrl ?? 'http://127.0.0.1:5173',

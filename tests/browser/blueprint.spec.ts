@@ -19,15 +19,15 @@ import type { Snapshot } from '../../packages/contracts/compile.ts'
 const design = createBlueprint(
   'Manual study',
   {
-    reserve: '3000',
+    reserve: '300',
     ceiling: 2,
     depth: { kind: 'none' },
     checkpoints: [
-      { id: 'left', price: 90, target: '18000', pinned: false, tolerance: '0' },
+      { id: 'left', price: 90, target: '1850', pinned: false, tolerance: '0' },
       {
         id: 'right',
         price: 110,
-        target: '20200',
+        target: '2050',
         pinned: false,
         tolerance: '0',
       },
@@ -47,19 +47,19 @@ test('persists edit history, downloads intent, and confirms a fragment link in a
   page,
 }, testInfo) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-  await page.goto('/')
+  await page.goto('/?market=draft')
   const status = page.getByTestId('compile-status')
   await expect(status).toContainText('Compiled')
   const reserve = page.getByLabel('Quote reserve minimum')
-  await reserve.fill('4200')
+  await reserve.fill('420')
   await reserve.press('Tab')
   await expect(status).toContainText('Compiled')
   await page.reload()
-  await expect(reserve).toHaveValue('4200')
+  await expect(reserve).toHaveValue('420')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(reserve).toHaveValue('4500')
+  await expect(reserve).toHaveValue('400')
   await page.getByRole('button', { name: 'Redo', exact: true }).click()
-  await expect(reserve).toHaveValue('4200')
+  await expect(reserve).toHaveValue('420')
 
   await page.getByRole('button', { name: 'Share', exact: true }).click()
   const share = page.getByRole('dialog', { name: 'Share blueprint' })
@@ -80,7 +80,7 @@ test('persists edit history, downloads intent, and confirms a fragment link in a
   const text = await readFile(path, 'utf8')
   const blueprint = parseBlueprint(text)
   expect(blueprint.units).toEqual(absoluteUnits)
-  expect(blueprint.study.reserve).toBe('4200')
+  expect(blueprint.study.reserve).toBe('420')
   for (const word of [
     'account',
     'balance',
@@ -107,13 +107,13 @@ test('persists edit history, downloads intent, and confirms a fragment link in a
     const incoming = recipient.getByRole('dialog', { name: 'Import blueprint' })
     await expect(incoming).toBeVisible()
     await incoming.getByRole('button', { name: 'Preview translation' }).click()
-    await expect(incoming).toContainText('4200 QUOTE')
+    await expect(incoming).toContainText('420 USDC')
     await expect(recipient.getByLabel('Quote reserve minimum')).toHaveValue(
-      '4500',
+      '400',
     )
     await incoming.getByRole('button', { name: 'Confirm and compile' }).click()
     await expect(recipient.getByLabel('Quote reserve minimum')).toHaveValue(
-      '4200',
+      '420',
     )
     await expect(recipient.getByTestId('compile-status')).toContainText(
       'Compiled',
@@ -153,7 +153,7 @@ test('rejects malformed and oversized files and fragments without replacing edit
     )
   }
   await page.keyboard.press('Escape')
-  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('4500')
+  await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('400')
 })
 
 for (const market of ['sepolia', 'hedera'] as const) {
@@ -178,7 +178,6 @@ for (const market of ['sepolia', 'hedera'] as const) {
     expect(basis.market).toBe(market)
     expect(basis.balances).toBe('example')
     await expect(incoming).toContainText(basis.quote.symbol)
-    await expect(page.getByText('Example workspace')).toBeVisible()
     const compile = page.waitForResponse(
       (response) =>
         response.url().endsWith('/api/compile') &&

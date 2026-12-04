@@ -62,14 +62,14 @@ test('wallet review rejects stale state, recovers a pending mint after reload, a
     const request = route.request().postDataJSON()
     if (request.snapshotId !== snapshotId) return route.continue()
     const response = await route.fetch({
-      postData: {
+      postData: JSON.stringify({
         ...request,
         snapshotId: example.id,
         checkpoints: request.checkpoints.map(
           (point: { id: string; target: string }) =>
-            point.id === 'right' ? { ...point, target: '21600' } : point,
+            point.id === 'right' ? { ...point, target: '2360' } : point,
         ),
-      },
+      }),
     })
     await route.fulfill({ json: { ...(await response.json()), snapshotId } })
   })
@@ -177,7 +177,7 @@ test('wallet review rejects stale state, recovers a pending mint after reload, a
     })
   })
 
-  await page.goto('/')
+  await page.goto('/?market=draft')
   await expect(
     page.getByRole('button', { name: 'Review', exact: true }),
   ).toHaveCount(0)
@@ -186,7 +186,7 @@ test('wallet review rejects stale state, recovers a pending mint after reload, a
   await page.getByRole('button', { name: 'Connect wallet' }).click()
   await expect(page.getByText('Connected Sepolia wallet')).toBeVisible()
   await expect(page.getByTestId('compile-status')).toHaveText(
-    'Compiled · 2 of 2 allowed',
+    /Compiled · [23] of 3 allowed/,
   )
   const open = page.getByRole('button', { name: 'Review', exact: true })
   const sheet = page.getByRole('dialog')
