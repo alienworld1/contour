@@ -254,8 +254,8 @@ export function Capacity({
                   change({ ...depth, direction })
               }}
             >
-              <option value="quote">{quote} in · price rises</option>
-              <option value="base">{base} in · price falls</option>
+              <option value="quote">{quote} in (price rises)</option>
+              <option value="base">{base} in (price falls)</option>
               <option value="both">Both directions</option>
             </select>
           </label>
@@ -401,7 +401,9 @@ export function Checkpoints({
                     )}
                   </td>
                   <td>
-                    <span className="pin-pill">
+                    <span
+                      className={`pin-pill${point.pinned ? ' pinned' : ''}`}
+                    >
                       {point.pinned ? (
                         <>
                           <PinIcon size={12} /> Pinned
@@ -617,17 +619,21 @@ export function CompileStatus({
   retry: () => void
   pause: boolean
 }) {
-  const text = validation
+  const primaryText = validation
     ? 'Check study inputs'
     : pause
       ? 'Editing checkpoint'
       : active
         ? statusLabel(active)
         : plan
-          ? plan.positions.length
-            ? `Compiled · ${plan.positions.length} of ${ceiling} allowed`
-            : 'Compiled · No added liquidity'
+          ? 'Compiled'
           : 'Compiling study'
+  const secondaryText =
+    !validation && !pause && !active && plan
+      ? plan.positions.length
+        ? `${plan.positions.length} of ${ceiling} allowed`
+        : 'No added liquidity'
+      : undefined
   return (
     <div className="compile-actions">
       <div
@@ -636,7 +642,16 @@ export function CompileStatus({
         aria-live="polite"
         data-testid="compile-status"
       >
-        <strong>{text}</strong>
+        <div className="compile-status-line">
+          <span className="status-dot" aria-hidden="true" />
+          <strong>{primaryText}</strong>
+          {secondaryText && (
+            <>
+              {' '}
+              <span className="compile-meta">{secondaryText}</span>
+            </>
+          )}
+        </div>
         {(active || validation) && <p>{validation ?? active?.reason}</p>}
       </div>
       {active?.status === 'unavailable' &&
@@ -729,8 +744,8 @@ export function Inventory({
           <i className="inventory-swatch quote" /> Free to spend
         </span>
         <span>
-          <i className="inventory-swatch quote inside" /> Inside LP · withdrawal
-          required
+          <i className="inventory-swatch quote inside" /> Inside LP (withdrawal
+          required)
         </span>
       </div>
       <table className="data-table">
@@ -751,10 +766,7 @@ export function Inventory({
           ))}
         </tbody>
       </table>
-      <p>
-        Inventory conversion reverses if price returns through a range while
-        liquidity remains deployed.
-      </p>
+      <p>Conversion reverses if price returns through an active range.</p>
     </section>
   )
 }
@@ -773,8 +785,11 @@ export function PlanDetails({
   return (
     <details className="plan-details">
       <summary>
-        Compiler math &amp; exact integer commitments ({result.solveMs} ms ·{' '}
-        {result.candidates.length} candidates)
+        <span>Compiler math &amp; exact commitments</span>
+        <span className="summary-meta mono">{result.solveMs} ms</span>
+        <span className="summary-meta mono">
+          {result.candidates.length} candidates
+        </span>
       </summary>
       {plan.positions.length > 0 && (
         <table className="data-table">
@@ -782,7 +797,7 @@ export function PlanDetails({
             <tr>
               <th scope="col">Price range</th>
               <th scope="col">Liquidity</th>
-              <th scope="col">Commitments (human · raw)</th>
+              <th scope="col">Commitments</th>
             </tr>
           </thead>
           <tbody>
@@ -798,11 +813,11 @@ export function PlanDetails({
                 <td>{measure.format(range.liquidity)}</td>
                 <td>
                   {formatTokenRaw(range.baseRaw, basis.base.decimals)}{' '}
-                  {basis.base.symbol} ·{' '}
+                  {basis.base.symbol} +{' '}
                   {formatTokenRaw(range.quoteRaw, basis.quote.decimals)} {quote}
                   <br />
                   <small className="raw-subtext">
-                    {range.baseRaw} raw · {range.quoteRaw} raw
+                    {range.baseRaw} / {range.quoteRaw} raw
                   </small>
                 </td>
               </tr>
@@ -810,17 +825,34 @@ export function PlanDetails({
           </tbody>
         </table>
       )}
-      {plan.trades.map((trade) => (
-        <p key={trade.direction}>
-          {trade.direction === 'base' ? basis.base.symbol : quote} capacity to
-          movement limit · {measure.format(trade.existingCapacity)} existing +{' '}
-          {measure.format(trade.proposedCapacity)} added, after fees.
-        </p>
-      ))}
-      <p>
-        Continuous fit error {measure.format(plan.continuousError)} {quote} ·
-        Plan <code>{plan.planId}</code>. Principal uses static positions and
-        excludes accrued fees and gas.
+      <dl className="plan-meta-grid">
+        {plan.trades.map((trade) => (
+          <div key={trade.direction}>
+            <dt>
+              {trade.direction === 'base' ? basis.base.symbol : quote} capacity
+              to limit
+            </dt>
+            <dd>
+              {measure.format(trade.existingCapacity)} existing +{' '}
+              {measure.format(trade.proposedCapacity)} added (after fees)
+            </dd>
+          </div>
+        ))}
+        <div>
+          <dt>Continuous fit error</dt>
+          <dd>
+            {measure.format(plan.continuousError)} {quote}
+          </dd>
+        </div>
+        <div>
+          <dt>Plan reference</dt>
+          <dd>
+            <code>{plan.planId}</code>
+          </dd>
+        </div>
+      </dl>
+      <p className="field-note">
+        Principal uses static positions and excludes accrued fees and gas.
       </p>
     </details>
   )

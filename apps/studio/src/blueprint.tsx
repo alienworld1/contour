@@ -76,8 +76,8 @@ export type BlueprintView =
 const contexts: Record<Snapshot['market'], string> = {
   example: 'Example',
   concavity: 'Concavity example',
-  sepolia: 'Sepolia · Uniswap v4',
-  hedera: 'Hedera Testnet · SaucerSwap V2',
+  sepolia: 'Sepolia (Uniswap v4)',
+  hedera: 'Hedera Testnet (SaucerSwap V2)',
 }
 const labels: Record<keyof BlueprintUnits, string> = {
   checkpoints: 'Payoff coordinates',
@@ -161,8 +161,8 @@ function BlueprintPreview({
         <text x="100" y="78" className="blueprint-title">
           {design.name}
         </text>
-        <text x="1100" y="78" textAnchor="end">
-          {plan ? 'COMPILED PREVIEW · REQUESTED' : 'REQUESTED PAYOFF'}
+        <text x="1100" y="78" textAnchor="end" className="blueprint-meta">
+          {plan ? 'COMPILED PREVIEW / REQUESTED' : 'REQUESTED PAYOFF'}
         </text>
         {holdPoints && (
           <polyline
@@ -176,22 +176,30 @@ function BlueprintPreview({
         {compiledPoints && (
           <polyline
             points={compiledPoints}
-            stroke="#557dab"
-            strokeWidth="5"
+            stroke="#252824"
+            strokeWidth="4.5"
             fill="none"
           />
         )}
         {coords.length > 1 && (
           <polyline
+            className="blueprint-request"
             points={coords.map(({ x, y }) => `${x},${y}`).join(' ')}
             strokeDasharray="10 7"
           />
         )}
         {coords.map(({ id, x, y, pinned }) =>
           pinned ? (
-            <rect key={id} x={x - 9} y={y - 9} width="18" height="18" />
+            <rect
+              key={id}
+              x={x - 9}
+              y={y - 9}
+              width="18"
+              height="18"
+              className="blueprint-node pinned"
+            />
           ) : (
-            <circle key={id} cx={x} cy={y} r="9" />
+            <circle key={id} cx={x} cy={y} r="9" className="blueprint-node" />
           ),
         )}
         {plan &&
@@ -214,22 +222,20 @@ function BlueprintPreview({
             )
           })}
         {!coords.length && !compiledPoints && (
-          <text x="600" y="280" textAnchor="middle">
+          <text x="600" y="280" textAnchor="middle" className="blueprint-meta">
             No checkpoints
           </text>
         )}
-        <text x="100" y="554">
-          {design.study.ceiling} MAX POSITIONS · RESERVE {design.study.reserve}
+        <text x="100" y="554" className="blueprint-meta">
+          {design.study.ceiling} MAX POSITIONS / RESERVE {design.study.reserve}
         </text>
-        <text x="1100" y="554" textAnchor="end">
+        <text x="1100" y="554" textAnchor="end" className="blueprint-meta">
           CONTOUR / V{design.version}
         </text>
       </svg>
       {plan && (
         <figcaption className="blueprint-caption">
-          <span>
-            Architectural sheet includes compiled principal &amp; range bars
-          </span>
+          <span>Compiled principal and range sheet</span>
           <button
             type="button"
             className="quiet-action icon-action"
@@ -422,7 +428,7 @@ function IntentSummary({
             {depth.kind === 'none'
               ? 'None'
               : depth.kind === 'band'
-                ? `${depth.minimum} liquidity · ${measure.format(depth.lower)}–${measure.format(depth.upper)}`
+                ? `${depth.minimum} liquidity, ${measure.format(depth.lower)}–${measure.format(depth.upper)}`
                 : [
                     depth.direction !== 'quote'
                       ? amount(depth.baseInput, design.units.trade, base)
@@ -433,7 +439,7 @@ function IntentSummary({
                     `${depth.maxMove}% max move`,
                   ]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .join(', ')}
           </dd>
         </div>
         <div>
@@ -455,10 +461,8 @@ function IntentSummary({
           <ul className="blueprint-points">
             {checkpoints.map(({ id, price, target, tolerance, pinned }) => (
               <li key={id}>
-                {measure.format(price)} · {measure.format(Number(target))}
-                {pinned
-                  ? ` · pinned ±${measure.format(Number(tolerance))}`
-                  : ''}
+                {measure.format(price)} → {measure.format(Number(target))}
+                {pinned ? `, pinned ±${measure.format(Number(tolerance))}` : ''}
               </li>
             ))}
           </ul>
@@ -545,9 +549,12 @@ function ImportBlueprint({
       </p>
       {next ? (
         <>
-          <p>
-            <strong>{contexts[next.market]}</strong> · {next.base.symbol} /{' '}
-            {next.quote.symbol} · {next.account ?? 'Example balances'}
+          <p className="context-strip">
+            <span>{contexts[next.market]}</span>
+            <span>
+              {next.base.symbol}/{next.quote.symbol}
+            </span>
+            <span>{next.account ?? 'Example balances'}</span>
           </p>
           {bound ? (
             <IntentSummary design={design} bound={bound} basis={next} />

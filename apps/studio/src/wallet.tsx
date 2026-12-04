@@ -414,13 +414,15 @@ export function WalletExecution({
                   <li key={attempt.id}>
                     <button
                       type="button"
-                      className="quiet-action"
+                      className="quiet-action activity-btn"
                       onClick={() => inspect(attempt)}
                     >
-                      {attempt.review.next.label} ·{' '}
-                      {attempt.status === 'awaiting' && !busy
-                        ? 'Confirmation unknown'
-                        : statusLabel[attempt.status]}
+                      <span>{attempt.review.next.label}</span>{' '}
+                      <span className="status-pill">
+                        {attempt.status === 'awaiting' && !busy
+                          ? 'Confirmation unknown'
+                          : statusLabel[attempt.status]}
+                      </span>
                     </button>
                   </li>
                 ))}
@@ -604,10 +606,13 @@ function ReviewDetails({
   )
   return (
     <div className="wallet-details">
-      <p>
-        Ethereum Sepolia · Uniswap v4 · WETH / USDC · {review.fee / 10000}% ·
-        Wallet Mode
-      </p>
+      <div className="context-strip">
+        <span>Ethereum Sepolia</span>
+        <span>Uniswap v4</span>
+        <span>WETH/USDC</span>
+        <span>{review.fee / 10000}%</span>
+        <span>Wallet Mode</span>
+      </div>
       <dl>
         <div>
           <dt>Signer and owner</dt>
@@ -652,7 +657,7 @@ function ReviewDetails({
         <div>
           <dt>Pool snapshot</dt>
           <dd>
-            Block {review.block} ·{' '}
+            Block {review.block} at{' '}
             <time dateTime={review.observedAt}>
               {new Date(review.observedAt).toLocaleTimeString()}
             </time>
@@ -687,15 +692,15 @@ function ReviewDetails({
           {trade.direction === 'base'
             ? design.basis.base.symbol
             : design.basis.quote.symbol}{' '}
-          trade · {measure.format(trade.input)} input ·{' '}
+          trade: {measure.format(trade.input)} input,{' '}
           {measure.format(trade.move)}% modeled price movement
         </p>
       ))}
       {design?.study.depth.kind === 'band' && (
         <p>
           Liquidity band {measure.format(design.study.depth.lower)}–
-          {measure.format(design.study.depth.upper)} {design.basis.quote.symbol}{' '}
-          · {measure.format(design.plan.bandMinimum ?? 0)} minimum modeled
+          {measure.format(design.study.depth.upper)} {design.basis.quote.symbol}
+          : {measure.format(design.plan.bandMinimum ?? 0)} minimum modeled
           liquidity
         </p>
       )}
@@ -707,13 +712,14 @@ function ReviewDetails({
         {review.positions.map(
           ({ ticks, id, liquidity, amounts, limits }, i) => (
             <li key={id ?? ticks.join(':')}>
-              {id ? `#${id} · ` : ''}
+              {id ? `#${id} ` : ''}
               {design &&
-                `${measure.format(design.plan.positions[i].lower)}–${measure.format(design.plan.positions[i].upper)} ${design.basis.quote.symbol} · `}
-              Ticks {ticks.join(' to ')} · {liquidity} raw liquidity
+                `${measure.format(design.plan.positions[i].lower)}–${measure.format(design.plan.positions[i].upper)} ${design.basis.quote.symbol} (`}
+              ticks {ticks.join(' to ')}, {liquidity} raw liquidity
+              {design ? ')' : ''}
               <br />
               {pair(amounts)}
-              {!design && ` · Minimum ${pair(limits)}`}
+              {!design && ` (minimum ${pair(limits)})`}
             </li>
           ),
         )}
@@ -729,8 +735,8 @@ function ReviewDetails({
         {review.steps.map(({ label, kind, amounts }) => (
           <li key={label}>
             {label}
-            {(kind === 'token' || kind === 'permit') && ` · ${pair(amounts)}`}
-            {kind === 'permit' && ' · 15-minute permission'}
+            {(kind === 'token' || kind === 'permit') && ` (${pair(amounts)})`}
+            {kind === 'permit' && ', 15-minute permission'}
           </li>
         ))}
       </ol>
@@ -844,12 +850,12 @@ function Reconciled({
                   <a href={explorer + 'nft/' + review.next.to + '/' + id}>
                     Position #{id}
                   </a>
-                  {burned.has(id) ? ' · Removed' : ''}
+                  {burned.has(id) ? ' (Removed)' : ''}
                   <br />
                   Owner at confirmation {owner}
                   <br />
-                  Ticks {ticks.join(' to ')} · {liquidity} raw liquidity
-                  confirmed
+                  Ticks {ticks.join(' to ')} ({liquidity} raw liquidity
+                  confirmed)
                   <br />
                   {prices.map((price) => measure.format(price)).join('–')} USDC
                   per WETH
@@ -858,7 +864,7 @@ function Reconciled({
                   {planned && (
                     <>
                       <br />
-                      Planned {planned.liquidity} raw liquidity ·{' '}
+                      Planned {planned.liquidity} raw liquidity:{' '}
                       {pair(planned.amounts)}
                     </>
                   )}
@@ -947,7 +953,7 @@ export function PrincipalComparison({
   ).nice(3)
   return (
     <figure className="wallet-curve">
-      <figcaption>Principal at deployment · {symbol}</figcaption>
+      <figcaption>Principal at deployment ({symbol})</figcaption>
       <ul className="legend" aria-label="Deployment comparison">
         <li>
           <span className="legend-line compiled" /> Compiled

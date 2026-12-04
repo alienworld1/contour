@@ -42,7 +42,7 @@ export function depthLabel(depth: Study['depth'], basis: DisplayBasis) {
       : [depth.quoteInput + ' ' + basis.quote.symbol]),
   ]
   return (
-    inputs.join(' and ') + ' exact input · movement ≤ ' + depth.maxMove + '%'
+    inputs.join(' and ') + ' exact input, movement ≤ ' + depth.maxMove + '%'
   )
 }
 
@@ -62,7 +62,7 @@ export function MandateDraft({
       className="form-section inferred-mandate"
       aria-label="Inferred mandate"
     >
-      <h3>Inferred · confirm</h3>
+      <h3>Review inferred mandate</h3>
       <ul>
         {draft.reserve !== null && (
           <li>
@@ -73,10 +73,12 @@ export function MandateDraft({
         {draft.checkpoints?.length === 0 && <li>Clear payoff checkpoints</li>}
         {draft.checkpoints?.map((point) => (
           <li key={point.price}>
-            {point.target} {basis.quote.symbol} at {point.price}
-            {point.pinned
-              ? ' · Required, tolerance ' + point.tolerance
-              : ' · Soft target'}
+            {point.target} {basis.quote.symbol} at {point.price}{' '}
+            <span className="version-tag">
+              {point.pinned
+                ? 'Required (±' + point.tolerance + ')'
+                : 'Soft target'}
+            </span>
           </li>
         ))}
         {draft.depth && <li>{depthLabel(draft.depth, basis)}</li>}
@@ -150,9 +152,8 @@ export function MandatePreferences({
           change({ ...preferences, payoffLatitude })
         }
       />
-      <p>
-        Extra error allowed to favor another objective or use fewer positions.
-        An unchanged allocation must fit within this amount.
+      <p className="field-note">
+        Extra payoff error allowed to favor another objective or fewer ranges.
       </p>
       {preferences.unresolved.map((issue, index) => (
         <label className="pin-label" key={issue.field + index}>
@@ -289,10 +290,10 @@ function DecisionPlot({
   ).nice()
   return (
     <figure className="decision-plot">
-      <figcaption>
-        <span>
-          {metricLabel} ·{' '}
-          {tradeMode ? 'less movement is better' : 'higher is deeper'}
+      <figcaption className="meta-row">
+        <span>{metricLabel}</span>
+        <span className="meta-muted">
+          {tradeMode ? 'Lower is better' : 'Higher is deeper'}
         </span>
         {frontier.length >= 2 && (
           <span className="frontier-legend">
@@ -362,8 +363,8 @@ function DecisionPlot({
               <title>
                 {style === 'chair'
                   ? 'Evaluated plan'
-                  : overlayFor(run, plan).label}{' '}
-                · {measure.format(plan.maxError)} {basis.quote.symbol},{' '}
+                  : overlayFor(run, plan).label}
+                : {measure.format(plan.maxError)} {basis.quote.symbol},{' '}
                 {measure.format(depth)}
               </title>
               {active === plan.planId && (
@@ -592,18 +593,25 @@ export function CommitteeResults({
   return (
     <>
       <section className="form-section committee-progress">
-        <ol aria-label="Committee stages">
+        <ol className="stage-rail" aria-label="Committee stages">
           {runStages.map((stage) => {
             const recorded = run.events.some((entry) => entry.stage === stage)
             return (
-              <li key={stage} data-stage={recorded ? 'recorded' : 'pending'}>
-                {stage}
-                {!running && !recorded ? ' · Skipped' : ''}
+              <li
+                key={stage}
+                data-stage={
+                  recorded ? 'recorded' : running ? 'pending' : 'skipped'
+                }
+              >
+                <span>{stage}</span>
+                {!running && !recorded && (
+                  <span className="sr-only"> (skipped)</span>
+                )}
               </li>
             )
           })}
         </ol>
-        <p role="status">
+        <p role="status" className="field-note">
           {stale
             ? 'The mandate or snapshot changed. Reconvene for a current decision.'
             : latest?.detail || 'Starting Committee.'}
@@ -611,10 +619,11 @@ export function CommitteeResults({
         {run.events.length > 0 && (
           <details>
             <summary>Session activity ({run.events.length})</summary>
-            <ol>
+            <ol className="stage-log">
               {run.events.map(({ at, stage, detail }, index) => (
                 <li key={at + index}>
-                  <strong>{stage}</strong> · {detail}
+                  <span className="event-stage">{stage}</span>
+                  <span className="event-detail">{detail}</span>
                 </li>
               ))}
             </ol>
@@ -637,13 +646,28 @@ export function CommitteeResults({
           </div>
           {decidedPlan ? (
             <>
-              <p className="outcome-metrics">
-                {measure.format(decidedPlan.maxError)} {basis.quote.symbol} max
-                error · {measure.format(decidedPlan.freeQuote)}{' '}
-                {basis.quote.symbol} free · {decidedPlan.positions.length}{' '}
-                positions · {metricLabel}{' '}
-                {measure.format(marketMetric(decidedPlan, basis.spot))}
-              </p>
+              <dl className="mini-metrics">
+                <div>
+                  <dt>Max error</dt>
+                  <dd>
+                    {measure.format(decidedPlan.maxError)} {basis.quote.symbol}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Free {basis.quote.symbol}</dt>
+                  <dd>{measure.format(decidedPlan.freeQuote)}</dd>
+                </div>
+                <div>
+                  <dt>Positions</dt>
+                  <dd>{decidedPlan.positions.length}</dd>
+                </div>
+                <div>
+                  <dt>{metricLabel}</dt>
+                  <dd>
+                    {measure.format(marketMetric(decidedPlan, basis.spot))}
+                  </dd>
+                </div>
+              </dl>
               <p className="chair-explanation">{result.explanation}</p>
             </>
           ) : (
@@ -651,13 +675,17 @@ export function CommitteeResults({
           )}
           {run.request.preferences.priority && (
             <p className="priority-note">
-              Priority · {objectiveLabels[run.request.preferences.priority]}
+              Priority:{' '}
+              <strong>
+                {objectiveLabels[run.request.preferences.priority]}
+              </strong>
             </p>
           )}
           {'planId' in result && (
             <div className="toolbar-buttons">
               <span className="plan-ref-tag">
-                Decision plan <code>{result.planId.slice(0, 6)}</code>
+                Decision plan{' '}
+                <code className="plan-code">{result.planId.slice(0, 6)}</code>
               </span>
               {result.kind === 'SELECT' &&
                 decidedPlan &&
@@ -709,26 +737,46 @@ export function CommitteeResults({
               )
               if (!allocation) return null
               return (
-                <article key={proposal.role + proposal.version}>
+                <article
+                  key={proposal.role + proposal.version}
+                  className="proposal-card"
+                >
                   <div className="committee-role">
                     <RoleMark
                       style={proposal.role === 'CFO' ? 'cfo' : 'maker'}
                     />
-                    <h3>
-                      {proposal.role} ·{' '}
+                    <h3>{proposal.role}</h3>{' '}
+                    <span className="version-tag">
                       {proposal.version === 1 ? 'Original' : 'Revision'}
-                    </h3>
+                    </span>
                   </div>
-                  <p>
-                    {objectiveLabels[proposal.objective]} · {proposal.rationale}
+                  <p className="proposal-objective">
+                    {objectiveLabels[proposal.objective]}
                   </p>
-                  <p className="proposal-metrics">
-                    {measure.format(allocation.maxError)} {basis.quote.symbol}{' '}
-                    error · {measure.format(allocation.freeQuote)}{' '}
-                    {basis.quote.symbol} free · {allocation.positions.length}{' '}
-                    pos · {metricLabel}{' '}
-                    {measure.format(marketMetric(allocation, basis.spot))}
-                  </p>
+                  <p className="chair-explanation">{proposal.rationale}</p>
+                  <dl className="mini-metrics">
+                    <div>
+                      <dt>Error</dt>
+                      <dd>
+                        {measure.format(allocation.maxError)}{' '}
+                        {basis.quote.symbol}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Free {basis.quote.symbol}</dt>
+                      <dd>{measure.format(allocation.freeQuote)}</dd>
+                    </div>
+                    <div>
+                      <dt>Positions</dt>
+                      <dd>{allocation.positions.length}</dd>
+                    </div>
+                    <div>
+                      <dt>{metricLabel}</dt>
+                      <dd>
+                        {measure.format(marketMetric(allocation, basis.spot))}
+                      </dd>
+                    </div>
+                  </dl>
                   <button
                     type="button"
                     className="quiet-action"
@@ -748,7 +796,7 @@ export function CommitteeResults({
                 {run.challenges.map(({ role, targetId, reason, revision }) => (
                   <li key={role}>
                     <strong>{role}</strong> on{' '}
-                    <code>{targetId.slice(0, 6)}</code> · {reason} Requested{' '}
+                    <code>{targetId.slice(0, 6)}</code>: {reason} Requested{' '}
                     {objectiveLabels[revision.objective].toLowerCase()} at
                     ceiling {revision.ceiling}.
                   </li>
@@ -760,8 +808,9 @@ export function CommitteeResults({
       )}
       {run.plans.length > 0 && (
         <section className="form-section committee-comparison">
-          <p>
-            {depthLabel(run.request.design.depth, basis)} · {basis.reference}
+          <p className="meta-row">
+            <span>{depthLabel(run.request.design.depth, basis)}</span>
+            <span className="meta-muted">{basis.reference}</span>
           </p>
           <DecisionPlot
             run={run}
@@ -802,8 +851,8 @@ export function CommitteeResults({
                     .filter((option) => option.planId !== plan.planId)
                     .map((option) => (
                       <option key={option.planId} value={option.planId}>
-                        {overlayFor(run, option).label} ·{' '}
-                        {option.planId.slice(0, 6)}
+                        {overlayFor(run, option).label} (
+                        {option.planId.slice(0, 6)})
                       </option>
                     ))}
                 </select>

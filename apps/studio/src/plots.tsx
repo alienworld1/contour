@@ -202,7 +202,8 @@ export function Plots({
           aria-hidden="true"
           className={`legend-line overlay-line ${layer.style}${index ? ' comparison' : ''}`}
         />
-        {layer.label} · {layer.plan.planId.slice(0, 6)}
+        <span>{layer.label}</span>
+        <code className="plan-code">{layer.plan.planId.slice(0, 6)}</code>
       </li>
     ))
   }
@@ -340,7 +341,10 @@ export function Plots({
                 <span className="mode-badge">Click plot to add checkpoint</span>
               )}
             </h2>
-            <p>Principal · {quote} · Excludes fees and gas</p>
+            <p className="meta-row">
+              <span>Principal in {quote}</span>
+              <span className="meta-muted">Excludes fees and gas</span>
+            </p>
           </div>
           <ul className="legend" aria-label="Payoff lines">
             <li>
@@ -352,7 +356,7 @@ export function Plots({
             {plan && !overlays.length && (
               <li>
                 <span className="legend-line compiled" />
-                {stale ? 'Previous · updating' : 'Compiled'}
+                {stale ? 'Previous (updating)' : 'Compiled'}
               </li>
             )}
             {overlayLegend()}
@@ -539,6 +543,27 @@ export function Plots({
                 r="4.5"
               />
             )}
+            {Math.abs(cursor - basis.spot) > 1e-9 &&
+              (() => {
+                const pillX = Math.min(
+                  right - 32,
+                  Math.max(left + 32, price(cursor)),
+                )
+                return (
+                  <g className="cursor-pill" aria-hidden="true">
+                    <rect
+                      x={pillX - 32}
+                      y={bottom - 18}
+                      width="64"
+                      height="16"
+                      rx="3"
+                    />
+                    <text x={pillX} y={bottom - 6.5} textAnchor="middle">
+                      {measure.format(Number(cursor.toPrecision(4)))}
+                    </text>
+                  </g>
+                )
+              })()}
             {addMode && hoverPos && (
               <g className="add-preview" aria-hidden="true">
                 <line
@@ -653,12 +678,21 @@ export function Plots({
                         className={`target-point exact${isSelected ? ' active' : ''}`}
                       />
                     ) : (
-                      <circle
-                        cx={x}
-                        cy={y}
-                        r={isSelected ? 6.5 : 5}
-                        className={`target-point${isSelected ? ' active' : ''}`}
-                      />
+                      <>
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r={isSelected ? 6.5 : 5}
+                          className={`target-point${isSelected ? ' active' : ''}`}
+                        />
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r="11"
+                          className="handle-halo"
+                          pointerEvents="none"
+                        />
+                      </>
                     )}
                   </g>
                 )
@@ -723,9 +757,9 @@ export function Plots({
                   {measure.format(wall.limit)} {quote}
                 </strong>{' '}
                 at price {measure.format(wall.price)}. Attempted{' '}
-                {measure.format(wall.attempted)} {quote} ·{' '}
+                {measure.format(wall.attempted)} {quote} (
                 {measure.format(Math.abs(wall.attempted - wall.limit))} {quote}{' '}
-                {wall.side === 'maximum' ? 'above' : 'below'} the limit.
+                {wall.side === 'maximum' ? 'above' : 'below'} the limit).
               </p>
               {wall.guides.length > 0 && (
                 <p className="wall-guides-note">
@@ -766,7 +800,9 @@ export function Plots({
         <figcaption className="plot-caption">
           <div>
             <h2>Liquidity cross-section</h2>
-            <p>Active pool &amp; added depth · aligned price axis</p>
+            <p className="meta-row">
+              <span>Active pool and added depth</span>
+            </p>
           </div>
           <ul className="legend">
             {basis.existing && (
@@ -952,9 +988,11 @@ export function Plots({
             }}
           />
         </svg>
-        <p className="plot-note section-inset">
-          Price · {unit}
-          {!basis.existing ? ' · Existing pool depth unavailable' : ''}
+        <p className="plot-note meta-row">
+          <span>Price ({unit})</span>
+          {!basis.existing && (
+            <span className="meta-warn">Existing pool depth unavailable</span>
+          )}
         </p>
       </figure>
 
@@ -962,7 +1000,7 @@ export function Plots({
         <section className="range-lanes" aria-label="Compiled LP ranges">
           <div className="lanes-head">
             <span>Compiled ranges ({activePositions.length})</span>
-            <span>Hover or click a range to inspect its curve segment</span>
+            <span className="meta-muted">Select to highlight</span>
           </div>
           {activePositions.map((pos, idx) => {
             const x1 = price(pos.lower)
@@ -989,6 +1027,12 @@ export function Plots({
                   onHighlightRange?.(highlightedRange === idx ? null : idx)
                 }
               >
+                <span className="lane-bounds">
+                  <span className="lane-index">#{idx + 1}</span>{' '}
+                  <span className="mono">
+                    {measure.format(pos.lower)}–{measure.format(pos.upper)}
+                  </span>
+                </span>
                 <span className="lane-track" aria-hidden="true">
                   <span
                     className="lane-bar"
@@ -999,14 +1043,15 @@ export function Plots({
                   />
                 </span>
                 <span className="lane-meta">
-                  <strong>
-                    #{idx + 1} · {measure.format(pos.lower)}–
-                    {measure.format(pos.upper)}
-                  </strong>
-                  <span>
-                    {baseHuman} {basis.base.symbol} · {quoteHuman} {quote}
+                  <span className="mono">
+                    {baseHuman} {basis.base.symbol} + {quoteHuman} {quote}
                   </span>
-                  {isActive && <em className="lane-active-tag">In range</em>}
+                  {isActive && (
+                    <>
+                      {' '}
+                      <em className="lane-active-tag">In range</em>
+                    </>
+                  )}
                 </span>
               </button>
             )
@@ -1018,10 +1063,11 @@ export function Plots({
         <section className="impact-strip" aria-label="Swap price impact">
           <div className="lanes-head">
             <span>
-              Swap impact comparison ({basis.feePpm ? basis.feePpm / 10000 : 0}%
-              fee)
+              Swap impact ({basis.feePpm ? basis.feePpm / 10000 : 0}% fee)
             </span>
-            <span>Without LP vs With compiled positions</span>
+            <span className="meta-muted">
+              Without LP vs with compiled positions
+            </span>
           </div>
           <div className="impact-grid">
             {plan.trades.map((trade) => {
@@ -1047,12 +1093,16 @@ export function Plots({
                     <strong>
                       {measure.format(trade.input)} {inputSymbol} swap
                     </strong>
-                    <span>
-                      Avg{' '}
-                      {trade.averagePrice === null
-                        ? '—'
-                        : measure.format(trade.averagePrice)}{' '}
-                      · Fee {measure.format(trade.fee)} {inputSymbol}
+                    <span className="meta-row">
+                      <span>
+                        Avg{' '}
+                        {trade.averagePrice === null
+                          ? '—'
+                          : measure.format(trade.averagePrice)}
+                      </span>
+                      <span>
+                        Fee {measure.format(trade.fee)} {inputSymbol}
+                      </span>
                     </span>
                   </div>
                   <div className="impact-bars">
@@ -1071,7 +1121,7 @@ export function Plots({
                       </strong>
                     </div>
                     <div className="impact-row">
-                      <span>With your LP</span>
+                      <span>With LP</span>
                       <div className="impact-meter">
                         <div
                           className="impact-fill after"
@@ -1188,7 +1238,11 @@ export function Plots({
                 <PlusIcon size={13} /> Click Payoff plot to place checkpoint
               </span>
             )}
-            <button type="button" onClick={() => onScrub(basis.spot)}>
+            <button
+              type="button"
+              className="quiet-action"
+              onClick={() => onScrub(basis.spot)}
+            >
               Reset to pool price
             </button>
           </div>

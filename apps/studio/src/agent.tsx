@@ -86,7 +86,7 @@ function inputUnits(form: FormData, name: string, decimals: number) {
 function tokenPair(first: string, second: string) {
   return (
     formatUnits(BigInt(first), 8) +
-    ' WHBAR · ' +
+    ' WHBAR, ' +
     formatUnits(BigInt(second), 6) +
     ' SAUCE'
   )
@@ -287,7 +287,12 @@ export function AgentSheet({
         </form>
       ) : (
         <div className="wallet-details">
-          <p>Hedera Testnet · SaucerSwap V2 · WHBAR / SAUCE · 0.30%</p>
+          <div className="context-strip">
+            <span>Hedera Testnet</span>
+            <span>SaucerSwap V2</span>
+            <span>WHBAR/SAUCE</span>
+            <span>0.30%</span>
+          </div>
           <p>
             Operator and NFT owner{' '}
             <a href={links + 'account/' + info.account}>{info.account}</a>
@@ -305,8 +310,9 @@ export function AgentSheet({
                   <dd>
                     {basis.baseIsToken0
                       ? tokenPair(basis.base.raw, basis.quote.raw)
-                      : tokenPair(basis.quote.raw, basis.base.raw)}{' '}
-                    · {basis.gas?.amount ?? 'Unavailable'} HBAR
+                      : tokenPair(basis.quote.raw, basis.base.raw)}
+                    {', '}
+                    {basis.gas?.amount ?? 'Unavailable'} HBAR
                   </dd>
                 </div>
                 <div>
@@ -326,7 +332,7 @@ export function AgentSheet({
                   <div>
                     <dt>Current compiler allocation</dt>
                     <dd>
-                      {plan.positions.length} ranges · max error{' '}
+                      {plan.positions.length} ranges, max error{' '}
                       {plan.maxError.toPrecision(4)} {basis.quote.symbol}
                     </dd>
                   </div>
@@ -503,7 +509,7 @@ export function AgentSheet({
               </p>
               <p>Raw liquidity {review.liquidity}</p>
               <p>
-                Minimum principal {tokenPair(...review.minimum)} · Fee cap{' '}
+                Minimum principal {tokenPair(...review.minimum)}, fee cap{' '}
                 {formatUnits(BigInt(review.fee), 8)} HBAR
               </p>
               <div className="toolbar-buttons">
@@ -646,11 +652,14 @@ export function AgentSheet({
                   <li key={entry.id}>
                     <button
                       type="button"
-                      className="quiet-action"
+                      className="quiet-action activity-btn"
                       onClick={() => setViewing(entry.id)}
                     >
-                      {entry.decision ?? 'Committee'} · {status[entry.status]} ·{' '}
-                      {entry.id.slice(0, 8)}
+                      <span>{entry.decision ?? 'Committee'}</span>{' '}
+                      <span className="status-pill">
+                        {status[entry.status]}
+                      </span>{' '}
+                      <code className="mono">{entry.id.slice(0, 8)}</code>
                     </button>
                   </li>
                 ))}
@@ -762,7 +771,7 @@ function AgentReceipt({ entry }: { entry: AgentActivity }) {
               <dt>Expiry</dt>
               <dd>
                 {new Date(entry.expires).toLocaleTimeString()}
-                {entry.revoked ? ' · revoked' : ''}
+                {entry.revoked ? ' (revoked)' : ''}
               </dd>
             </div>
           </dl>
@@ -770,7 +779,7 @@ function AgentReceipt({ entry }: { entry: AgentActivity }) {
       )}
       {entry.discrepancy && <p>{entry.discrepancy}</p>}
       {entry.balances && (
-        <p>Remaining after mint · {tokenPair(...entry.balances)}</p>
+        <p>Remaining after mint: {tokenPair(...entry.balances)}</p>
       )}
       {curve && curve.length > 1 && entry.deployed && (
         <PrincipalComparison
@@ -797,18 +806,19 @@ function AgentReceipt({ entry }: { entry: AgentActivity }) {
               .filter(({ kind }) => kind !== 'decision' && kind !== 'outcome')
               .map((step) => (
                 <li key={step.id}>
-                  {step.label} ·{' '}
-                  {step.state === 'submitted'
-                    ? 'Confirmation pending'
-                    : step.state}
-                  {' · '}
+                  {step.label}:{' '}
+                  <span className="status-pill">
+                    {step.state === 'submitted'
+                      ? 'Confirmation pending'
+                      : step.state}
+                  </span>{' '}
                   <a href={links + 'transaction/' + step.id}>HashScan</a>
                   {step.observedFee && (
                     <p>
                       Network fee {formatUnits(BigInt(step.observedFee), 8)}{' '}
                       HBAR
                       {step.protocolFee && step.state === 'confirmed'
-                        ? ' · Protocol mint fee ' +
+                        ? ', protocol mint fee ' +
                           formatUnits(BigInt(step.protocolFee), 8) +
                           ' HBAR'
                         : ''}
@@ -824,16 +834,16 @@ function AgentReceipt({ entry }: { entry: AgentActivity }) {
                         >
                           Position #{step.position.serial}
                         </a>{' '}
-                        · Owner {step.position.owner}
+                        (owner {step.position.owner})
                       </p>
                       <p>
-                        Ticks {step.position.ticks.join(' to ')} · Raw liquidity{' '}
-                        {step.position.liquidity}
+                        Ticks {step.position.ticks.join(' to ')} (
+                        {step.position.liquidity} raw liquidity)
                       </p>
                       {planned?.positions[step.index] && (
                         <p>
                           Planned raw liquidity{' '}
-                          {planned.positions[step.index]?.liquidityRaw} ·{' '}
+                          {planned.positions[step.index]?.liquidityRaw}:{' '}
                           {tokenPair(
                             ...(entry.baseIsToken0
                               ? ([
@@ -878,17 +888,16 @@ function AgentReceipt({ entry }: { entry: AgentActivity }) {
                 <li key={step.id}>
                   {step.kind === 'decision'
                     ? 'Decision recorded on HCS'
-                    : 'Outcome recorded on HCS'}
-                  {' · '}
+                    : 'Outcome recorded on HCS'}{' '}
+                  on{' '}
                   <a href={links + 'topic/' + step.audit.topic}>
                     {step.audit.topic}
-                  </a>
-                  {' · '}
+                  </a>{' '}
+                  (
                   <a href={links + 'transaction/' + step.id}>
                     Sequence {step.audit.sequence}
                   </a>
-                  {' · '}
-                  {step.audit.timestamp}
+                  , {step.audit.timestamp})
                 </li>
               ),
           )}

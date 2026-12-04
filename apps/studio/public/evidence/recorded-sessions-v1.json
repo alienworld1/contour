@@ -3,7 +3,7 @@
   "sessions": [
     {
       "id": "hedera-saucerswap-select",
-      "title": "Hedera Testnet · SaucerSwap V2 + HCS",
+      "title": "Hedera Testnet: SaucerSwap V2 + HCS",
       "badge": "Executed on Testnet",
       "summary": "Gemini 3.5 Flash-Lite selected two ranges; the dedicated operator minted SaucerSwap V2 NFTs #503 & #504 and published linked HCS receipts (#6 & #7) on topic 0.0.11716777.",
       "basis": {
@@ -1787,7 +1787,7 @@
     },
     {
       "id": "competing-challenge-revision",
-      "title": "Competing Objectives · Challenge & Revision",
+      "title": "Competing Objectives: Challenge & Revision",
       "badge": "Challenge → Revised",
       "summary": "CFO defended reserve and payoff fidelity while Market Maker challenged for tighter swap depth; CFO challenged position count, leading to a 1-range compromise inside the 900 QUOTE latitude.",
       "basis": {
@@ -5824,9 +5824,9 @@
     },
     {
       "id": "healthy-hold",
-      "title": "Healthy Pool · HOLD Decision",
-      "badge": "HOLD · 0 Trades",
-      "summary": "When existing pool depth already bounds swap impact to 0.22% with zero checkpoint drift, both agents evaluate alternatives and the Chair selects HOLD — avoiding unnecessary gas and lockup.",
+      "title": "Healthy Pool: HOLD Decision",
+      "badge": "HOLD (0 Trades)",
+      "summary": "When existing pool depth already bounds swap impact to 0.22% with zero checkpoint drift, both agents evaluate alternatives and the Chair selects HOLD, avoiding unnecessary gas and lockup.",
       "basis": {
         "id": "recorded-benchmark-basis-v1",
         "market": "example",

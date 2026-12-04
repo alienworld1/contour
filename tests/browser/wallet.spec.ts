@@ -186,7 +186,7 @@ test('wallet review rejects stale state, recovers a pending mint after reload, a
   await page.getByRole('button', { name: 'Connect wallet' }).click()
   await expect(page.getByText('Connected Sepolia wallet')).toBeVisible()
   await expect(page.getByTestId('compile-status')).toHaveText(
-    /Compiled · [23] of 3 allowed/,
+    /Compiled\s+[23] of 3 allowed/,
   )
   const open = page.getByRole('button', { name: 'Review', exact: true })
   const sheet = page.getByRole('dialog')
@@ -221,7 +221,7 @@ test('wallet review rejects stale state, recovers a pending mint after reload, a
   await expect(page.getByText('Connected Sepolia wallet')).toBeVisible()
   await page.getByText('Wallet activity (2)', { exact: true }).click()
   await page
-    .getByRole('button', { name: 'Mint 2 positions · Submitted' })
+    .getByRole('button', { name: /Mint 2 positions\s+Submitted/ })
     .click()
   confirmation = 'unknown'
   await sheet.getByRole('button', { name: 'Check status' }).click()

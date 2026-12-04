@@ -200,7 +200,7 @@ test('operator authorizes from the Studio and inspects the HCS receipt and separ
   await expect(limits).toBeHidden()
   await page.getByRole('button', { name: 'Hedera activity' }).click()
   await sheet
-    .getByRole('button', { name: /SELECT · Positions reconciled/ })
+    .getByRole('button', { name: /SELECT\s+Positions reconciled/ })
     .click()
   await expect(sheet.getByText('HCS outcome publication failed.')).toBeVisible()
   await expect(sheet.getByRole('link', { name: 'Sequence 8' })).toHaveAttribute(

@@ -161,9 +161,9 @@ test('edits checkpoints, uses Add point, RangeLanes, Swap Impact, compares ceili
   await expect(comparison.getByRole('row').nth(3)).toContainText('2 used')
   const ceiling = page.getByRole('group', { name: 'Max positions' })
   await ceiling.getByRole('button', { name: '1', exact: true }).press('Enter')
-  await expect(status).toHaveText('Compiled · 1 of 1 allowed')
+  await expect(status).toHaveText(/Compiled\s+1 of 1 allowed/)
   await ceiling.getByRole('button', { name: '2', exact: true }).press('Enter')
-  await expect(status).toHaveText('Compiled · 2 of 2 allowed')
+  await expect(status).toHaveText(/Compiled\s+2 of 2 allowed/)
 
   const actual = await page.getByTestId('pool-price').innerText()
   const slider = page.getByRole('slider', { name: /Hypothetical price/i })

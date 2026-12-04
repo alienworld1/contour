@@ -3,49 +3,54 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Contour · Verification & Benchmark Evidence</title>
+    <link rel="icon" href="/contour.svg" type="image/svg+xml" />
+    <title>Contour: Verification &amp; Benchmarks</title>
     <style>
       :root,
       [data-theme='light'] {
         color-scheme: light;
-        --paper: #f6f6f2;
-        --surface: #fcfcf9;
-        --surface-2: #efefe9;
-        --ink: #1a1b1e;
-        --ink-2: #52555c;
-        --ink-3: #7d828c;
-        --border: #dcdcd4;
-        --border-strong: #c2c2b8;
-        --citron: #97e811;
-        --citron-ink: #142400;
-        --mint: #169c6c;
-        --mint-soft: rgba(22, 156, 108, 0.12);
-        --cobalt: #2f5bd8;
-        --cobalt-soft: rgba(47, 91, 216, 0.12);
-        --violet: #7c4dff;
+        --bg: #f3f0e7;
+        --surface: #fbf9f3;
+        --surface-muted: #dfddd3;
+        --surface-hover: #eae7dc;
+        --ink: #252824;
+        --ink-muted: #62665d;
+        --line: #d3d0c5;
+        --line-strong: #85897d;
+        --citron: #d6e35a;
+        --citron-ink: #252824;
+        --cobalt: #557dab;
+        --cobalt-strong: #355e8e;
+        --cobalt-soft: rgba(85, 125, 171, 0.14);
         --persimmon: #e67b50;
+        --persimmon-strong: #9b4628;
         --persimmon-soft: rgba(230, 123, 80, 0.14);
+        --positive: #326449;
+        --positive-soft: rgba(50, 100, 73, 0.12);
+        --focus: #355e8e;
       }
 
       [data-theme='dark'] {
         color-scheme: dark;
-        --paper: #121316;
-        --surface: #1a1c20;
-        --surface-2: #22252b;
-        --ink: #f1f2ee;
-        --ink-2: #b4b8c0;
-        --ink-3: #838994;
-        --border: #2c2f36;
-        --border-strong: #3e424c;
-        --citron: #a6f227;
-        --citron-ink: #0f1c00;
-        --mint: #24cf93;
-        --mint-soft: rgba(36, 207, 147, 0.14);
-        --cobalt: #6c96ff;
-        --cobalt-soft: rgba(108, 150, 255, 0.14);
-        --violet: #a78bfa;
+        --bg: #181b19;
+        --surface: #222623;
+        --surface-muted: #292d29;
+        --surface-hover: #343a34;
+        --ink: #ebede3;
+        --ink-muted: #aab1a5;
+        --line: #414840;
+        --line-strong: #818b7e;
+        --citron: #c5ec78;
+        --citron-ink: #181b19;
+        --cobalt: #8cafe9;
+        --cobalt-strong: #a8c6f2;
+        --cobalt-soft: rgba(140, 175, 233, 0.16);
         --persimmon: #ff9069;
+        --persimmon-strong: #ffab88;
         --persimmon-soft: rgba(255, 144, 105, 0.16);
+        --positive: #9ed5ae;
+        --positive-soft: rgba(158, 213, 174, 0.14);
+        --focus: #a8c6f2;
       }
 
       * {
@@ -56,7 +61,7 @@
       body {
         margin: 0;
         padding: 0;
-        background: var(--paper);
+        background: var(--bg);
         color: var(--ink);
         font-family:
           'Space Grotesk',
@@ -73,17 +78,23 @@
       .mono,
       td.num {
         font-family:
-          'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+          'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
         font-variant-numeric: tabular-nums;
       }
 
       a {
-        color: var(--cobalt);
+        color: var(--cobalt-strong);
         text-decoration: none;
       }
 
       a:hover {
         text-decoration: underline;
+      }
+
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
       }
 
       .topbar {
@@ -94,7 +105,7 @@
         gap: 0.75rem 1rem;
         padding: 0.65rem 1.5rem;
         background: var(--surface);
-        border-bottom: 1px solid var(--border);
+        border-bottom: 1px solid var(--line);
         position: sticky;
         top: 0;
         z-index: 20;
@@ -102,17 +113,39 @@
 
       .brand {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 0.75rem;
-        font-weight: 700;
+        font-weight: 600;
         letter-spacing: -0.02em;
+      }
+
+      .wordmark {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+      }
+
+      .brand-mark {
+        fill: none;
+        stroke: var(--ink);
+        stroke-width: 1.75;
+        stroke-linecap: round;
+      }
+
+      .subtitle-tag {
+        font-size: 0.78rem;
+        font-weight: 500;
+        color: var(--ink-muted);
+        padding-left: 0.75rem;
+        border-left: 1px solid var(--line);
       }
 
       .nav-links {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 0.75rem;
+        gap: 0.75rem 1rem;
         font-size: 0.82rem;
       }
 
@@ -120,9 +153,9 @@
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
-        padding: 0.35rem 0.75rem;
-        border-radius: 6px;
-        border: 1px solid var(--border-strong);
+        padding: 0.36rem 0.75rem;
+        border-radius: 5px;
+        border: 1px solid var(--line-strong);
         background: var(--surface);
         color: var(--ink);
         font: inherit;
@@ -133,15 +166,20 @@
       }
 
       .btn:hover {
-        background: var(--surface-2);
+        background: var(--surface-hover);
+        border-color: var(--ink);
         text-decoration: none;
       }
 
       .btn.primary {
         background: var(--citron);
-        border-color: var(--citron);
+        border-color: var(--ink);
         color: var(--citron-ink);
         font-weight: 600;
+      }
+
+      [data-theme='dark'] .btn.primary {
+        border-color: var(--citron);
       }
 
       main {
@@ -155,9 +193,9 @@
       .hero,
       .card {
         background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 1.1rem 1.25rem;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 1.15rem 1.3rem;
       }
 
       .hero h1 {
@@ -168,7 +206,7 @@
 
       .hero p {
         margin: 0;
-        color: var(--ink-2);
+        color: var(--ink-muted);
         max-width: 72ch;
       }
 
@@ -179,14 +217,14 @@
       }
 
       h3 {
-        margin: 0.9rem 0 0.4rem;
+        margin: 1rem 0 0.45rem;
         font-size: 0.9rem;
       }
 
       .sub {
         margin: 0 0 0.9rem;
         font-size: 0.83rem;
-        color: var(--ink-2);
+        color: var(--ink-muted);
       }
 
       .kpi-grid {
@@ -198,29 +236,29 @@
 
       .kpi {
         padding: 0.75rem 0.9rem;
-        border-radius: 7px;
-        border: 1px solid var(--border);
-        background: var(--paper);
+        border-radius: 5px;
+        border: 1px solid var(--line);
+        background: var(--bg);
       }
 
       .kpi .label {
         font-size: 0.75rem;
-        color: var(--ink-3);
+        color: var(--ink-muted);
       }
 
       .kpi .value {
         margin-top: 0.2rem;
-        font-size: 1.15rem;
-        font-weight: 700;
+        font-size: 1.12rem;
+        font-weight: 600;
         font-family:
-          'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-        color: var(--mint);
+          'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--ink);
       }
 
       .kpi .note {
         margin-top: 0.15rem;
         font-size: 0.75rem;
-        color: var(--ink-2);
+        color: var(--ink-muted);
       }
 
       .bars {
@@ -231,7 +269,7 @@
 
       .bar-row {
         display: grid;
-        grid-template-columns: minmax(150px, 200px) 1fr minmax(105px, auto);
+        grid-template-columns: minmax(150px, 210px) 1fr minmax(105px, auto);
         align-items: center;
         gap: 0.75rem;
         font-size: 0.81rem;
@@ -240,28 +278,28 @@
       .track {
         height: 10px;
         border-radius: 999px;
-        background: var(--surface-2);
+        background: var(--surface-muted);
         overflow: hidden;
       }
 
       .fill {
         height: 100%;
         border-radius: 999px;
-        background: var(--cobalt);
+        background: var(--cobalt-strong);
       }
 
-      .fill.mint {
-        background: var(--mint);
+      .fill.accent {
+        background: var(--ink);
       }
 
       .fill.muted {
-        background: var(--ink-3);
+        background: var(--line-strong);
       }
 
       .table-wrap {
         overflow-x: auto;
-        border: 1px solid var(--border);
-        border-radius: 7px;
+        border: 1px solid var(--line);
+        border-radius: 5px;
       }
 
       table {
@@ -273,15 +311,15 @@
       th,
       td {
         padding: 0.45rem 0.65rem;
-        border-bottom: 1px solid var(--border);
+        border-bottom: 1px solid var(--line);
         text-align: left;
         vertical-align: top;
       }
 
       th {
-        background: var(--surface-2);
+        background: var(--surface-muted);
         font-weight: 600;
-        color: var(--ink-2);
+        color: var(--ink);
         white-space: nowrap;
       }
 
@@ -295,14 +333,14 @@
         font-size: 0.72rem;
         font-weight: 600;
         padding: 0.12rem 0.45rem;
-        border-radius: 999px;
-        background: var(--mint-soft);
-        color: var(--mint);
+        border-radius: 4px;
+        background: var(--positive-soft);
+        color: var(--positive);
       }
 
       .chip.bad {
         background: var(--persimmon-soft);
-        color: var(--persimmon);
+        color: var(--persimmon-strong);
       }
 
       .two-col {
@@ -323,11 +361,11 @@
         justify-content: space-between;
         gap: 0.75rem;
         padding-bottom: 0.35rem;
-        border-bottom: 1px solid var(--border);
+        border-bottom: 1px solid var(--line);
       }
 
       .kv dt {
-        color: var(--ink-3);
+        color: var(--ink-muted);
       }
 
       .kv dd {
@@ -336,12 +374,17 @@
         word-break: break-all;
       }
 
+      .inline-links {
+        display: inline-flex;
+        gap: 0.65rem;
+      }
+
       pre {
-        margin: 0.5rem 0 0;
+        margin: 0.6rem 0 0;
         padding: 0.85rem;
-        border-radius: 7px;
-        border: 1px solid var(--border);
-        background: var(--paper);
+        border-radius: 5px;
+        border: 1px solid var(--line);
+        background: var(--bg);
         overflow-x: auto;
         font-size: 0.78rem;
       }
@@ -351,6 +394,11 @@
         main {
           padding-left: 0.85rem;
           padding-right: 0.85rem;
+        }
+
+        .subtitle-tag {
+          padding-left: 0;
+          border-left: none;
         }
 
         .bar-row {
@@ -363,15 +411,29 @@
   <body>
     <header class="topbar">
       <div class="brand">
-        <a class="btn primary" href="/">Back to Studio</a>
-        <span>contour · verification &amp; benchmarks</span>
+        <a class="btn primary" href="/">Open Studio</a>
+        <span class="wordmark">
+          <svg
+            class="brand-mark"
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              d="M3 18C8 9 13 6 21 6M3 18C9 12 14 11 21 11M3 18C9 15 15 16 21 16"
+            />
+          </svg>
+          <span>contour</span>
+        </span>
+        <span class="subtitle-tag">Verification &amp; Benchmarks</span>
       </div>
       <nav class="nav-links" aria-label="Evidence sections">
-        <a href="#benchmark">Compiler Benchmark</a>
-        <a href="#sepolia">Sepolia · Uniswap v4</a>
-        <a href="#hedera">Hedera · SaucerSwap V2 &amp; HCS</a>
-        <a href="#committee">Committee Suite</a>
-        <a href="#mcp">Compile-Only MCP</a>
+        <a href="#benchmark">Compiler</a>
+        <a href="#sepolia">Sepolia (Uniswap v4)</a>
+        <a href="#hedera">Hedera (SaucerSwap V2 &amp; HCS)</a>
+        <a href="#committee">Committee</a>
+        <a href="#mcp">MCP</a>
         <button class="btn" id="theme-toggle" type="button">Theme</button>
       </nav>
     </header>
@@ -382,7 +444,7 @@
         <p>
           Deterministic compiler measurements, Ethereum Sepolia Uniswap v4
           transactions, Hedera Testnet SaucerSwap V2 agent execution with HCS
-          audit receipts, and the 10-case Liquidity Committee benchmark.
+          receipts, and the 10-case Liquidity Committee benchmark.
         </p>
       </section>
 
@@ -415,10 +477,11 @@
 
       <div class="two-col">
         <section class="card" id="sepolia">
-          <h2>Ethereum Sepolia · Uniswap v4</h2>
+          <h2>Ethereum Sepolia: Uniswap v4</h2>
           <p class="sub">
-            Compiled multi-range deployment (`42925`, `42926`), controlled
-            4-swap price walk, and removal reconciliation on USDC/WETH 0.30%.
+            Compiled multi-range deployment (<code>42925</code>,
+            <code>42926</code>), controlled 4-swap price walk, and removal
+            reconciliation on USDC/WETH 0.30%.
           </p>
           <dl class="kv">
             <div>
@@ -488,7 +551,7 @@
         </section>
 
         <section class="card" id="hedera">
-          <h2>Hedera Testnet · SaucerSwap V2 &amp; HCS</h2>
+          <h2>Hedera Testnet: SaucerSwap V2 &amp; HCS</h2>
           <p class="sub">
             Autonomous agent execution bounded by caller authorization envelope,
             separate position removals, and linked HCS decision/outcome hashes.
@@ -520,7 +583,7 @@
                   href="https://hashscan.io/testnet/topic/0.0.11716777"
                   target="_blank"
                   rel="noreferrer"
-                  >seq 6 · 16a4c356...41283</a
+                  >seq 6 (16a4c356...41283)</a
                 >
               </dd>
             </div>
@@ -531,7 +594,7 @@
                   href="https://hashscan.io/testnet/topic/0.0.11716777"
                   target="_blank"
                   rel="noreferrer"
-                  >seq 7 · f83d95d7...60a15</a
+                  >seq 7 (f83d95d7...60a15)</a
                 >
               </dd>
             </div>
@@ -558,15 +621,14 @@
               </dd>
             </div>
             <div>
-              <dt>Separate Removal #503 / #504</dt>
-              <dd class="mono">
+              <dt>Separate Removals</dt>
+              <dd class="mono inline-links">
                 <a
                   href="https://hashscan.io/testnet/transaction/0.0.11716676-1796370748-171039408"
                   target="_blank"
                   rel="noreferrer"
                   >#503</a
                 >
-                ·
                 <a
                   href="https://hashscan.io/testnet/transaction/0.0.11716676-1796370766-765834791"
                   target="_blank"
@@ -721,15 +783,15 @@
             {
               name: 'Contour multi-range (3)',
               s: data.allocation.multi,
-              cls: 'mint',
+              cls: 'accent',
             },
             {
-              name: 'Matched capital · Single',
+              name: 'Matched capital (Single)',
               s: data.matchedCapital.single,
               cls: '',
             },
             {
-              name: 'Matched capital · Multi',
+              name: 'Matched capital (Multi)',
               s: data.matchedCapital.multi,
               cls: '',
             },
@@ -753,7 +815,7 @@
             ],
             [
               'Swap move reduction',
-              `${fmt.format(holdMove)}% -> ${fmt.format(multiMove)}%`,
+              `${fmt.format(holdMove)}% → ${fmt.format(multiMove)}%`,
               '50 USDC buy impact',
             ],
             [
@@ -823,7 +885,7 @@
           const run = data.runs?.[0]
           if (!run) return
           document.getElementById('committee-summary').textContent =
-            `Model ${run.model} · ${run.rows.length} evaluations. ${run.conditions}`
+            `Model ${run.model}, ${run.rows.length} evaluations. ${run.conditions}`
 
           const methods = [
             'fixed range',

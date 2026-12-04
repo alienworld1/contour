@@ -33,16 +33,14 @@ export const editable = (value: number) =>
 export const templates = [
   {
     name: 'The Commons',
-    description:
-      'Provide balanced two-sided depth while retaining a treasury reserve.',
+    description: 'Balanced market depth with a strict quote reserve.',
     reserve: 0.4,
     downWeight: 0.72,
     upWeight: 0.68,
   },
   {
     name: 'The Staircase',
-    description:
-      'Convert volatile inventory gradually into quote as price rises.',
+    description: 'Gradual conversion into quote as price climbs.',
     reserve: 0.2,
     downWeight: 0.28,
     upWeight: 0.94,

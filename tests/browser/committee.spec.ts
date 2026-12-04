@@ -101,7 +101,7 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
     .fill('Keep 420 USDC and favor payoff fit.')
   await page.getByRole('button', { name: 'Interpret' }).click()
   await expect(
-    page.getByRole('heading', { name: 'Inferred · confirm' }),
+    page.getByRole('heading', { name: 'Review inferred mandate' }),
   ).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Confirm and convene' }),
@@ -115,10 +115,10 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
     page.getByRole('heading', { name: 'Plan selected' }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'CFO · Original' }),
+    page.getByRole('heading', { name: 'CFO', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'Market Maker · Original' }),
+    page.getByRole('heading', { name: 'Market Maker', exact: true }),
   ).toBeVisible()
   await expect(page.getByText('Evaluated frontier')).toBeVisible()
   const mover = page.getByRole('button', { name: 'Max movement (%)' })
@@ -183,7 +183,7 @@ test('replays recorded Hedera SaucerSwap V2 + HCS session and inspects Evaluated
   })
   await expect(switcher).toBeVisible()
   await switcher
-    .getByRole('button', { name: 'Hedera Testnet · SaucerSwap V2 + HCS' })
+    .getByRole('button', { name: 'Hedera Testnet: SaucerSwap V2 + HCS' })
     .click()
   const receipt = page.getByRole('region', {
     name: 'Hedera execution and HCS decision receipt',
@@ -199,7 +199,7 @@ test('replays recorded Hedera SaucerSwap V2 + HCS session and inspects Evaluated
 
   await switcher
     .getByRole('button', {
-      name: 'Competing Objectives · Challenge & Revision',
+      name: 'Competing Objectives: Challenge & Revision',
     })
     .click()
   await expect(page.getByText('Evaluated frontier')).toBeVisible()
@@ -230,7 +230,7 @@ test('live Gemini draft and Committee decision in Studio', async ({ page }) => {
     )
   await page.getByRole('button', { name: 'Interpret' }).click()
   await expect(
-    page.getByRole('heading', { name: 'Inferred · confirm' }),
+    page.getByRole('heading', { name: 'Review inferred mandate' }),
   ).toBeVisible({ timeout: 20_000 })
   await page.getByRole('button', { name: 'Apply and edit' }).click()
   await expect(page.getByLabel('Quote reserve minimum')).toHaveValue('400')
@@ -266,10 +266,10 @@ test('live Gemini draft and Committee decision in Studio', async ({ page }) => {
     page.getByRole('heading', { name: 'Plan selected' }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'CFO · Original' }),
+    page.getByRole('heading', { name: 'CFO', exact: true }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'Market Maker · Original' }),
+    page.getByRole('heading', { name: 'Market Maker', exact: true }),
   ).toBeVisible()
   await expect(page.getByTestId('committee-payoff-overlay')).toBeVisible()
   await expect(page.getByTestId('committee-liquidity-overlay')).toBeVisible()

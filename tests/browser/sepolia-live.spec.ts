@@ -290,7 +290,7 @@ test('mints two Studio ranges, reconciles them, compares the market, and removes
     }, recovered)
     await page.goto('/')
     await page.getByText('Wallet activity (1)', { exact: true }).click()
-    await page.getByRole('button', { name: /^Mint 2 positions ·/ }).click()
+    await page.getByRole('button', { name: /^Mint 2 positions/ }).click()
     await expect(sheet.getByRole('link', { name: /Position #/ })).toHaveCount(
       2,
       { timeout: 30_000 },
@@ -375,7 +375,7 @@ test('mints two Studio ranges, reconciles them, compares the market, and removes
     await page.getByLabel('Target payoff').press('Tab')
   }
   await expect(page.getByTestId('compile-status')).toHaveText(
-    'Compiled · 2 of 2 allowed',
+    /Compiled\s+2 of 2 allowed/,
   )
   const approve = sheet.getByRole('button', { name: 'Approve in wallet' })
   const sign = sheet.getByRole('button', { name: 'Sign deployment' })

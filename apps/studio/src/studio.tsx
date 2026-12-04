@@ -78,9 +78,18 @@ import {
 } from './icons.tsx'
 
 const SAMPLE_PROMPTS = [
-  'Hold 40% quote in reserve, provide tight two-sided depth around spot with up to 3 positions.',
-  'Protect downside near the lower bound and favor payoff fit within 2 positions.',
-  'Deliver quote and base capacity within 1.5% movement while retaining treasury reserve.',
+  {
+    label: 'Balanced depth + 40% reserve',
+    text: 'Hold 40% quote in reserve, provide tight two-sided depth around spot with up to 3 positions.',
+  },
+  {
+    label: 'Downside floor (2 ranges)',
+    text: 'Protect downside near the lower bound and favor payoff fit within 2 positions.',
+  },
+  {
+    label: 'Two-sided depth ≤ 1.5% move',
+    text: 'Deliver quote and base capacity within 1.5% movement while retaining treasury reserve.',
+  },
 ] as const
 
 function initialTheme() {
@@ -834,6 +843,40 @@ export function Studio() {
   const studyHeading =
     basis.market === 'concavity' ? 'Concavity example' : design.name
 
+  useEffect(() => {
+    document.title = `${studyHeading} | Contour`
+  }, [studyHeading])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      )
+        return
+      const key = event.key.toLowerCase()
+      if (key === 'z' && !event.shiftKey) {
+        if (history.past.length === 0) return
+        event.preventDefault()
+        dispatch({ type: 'undo' })
+      } else if (
+        (key === 'z' && event.shiftKey) ||
+        (key === 'y' && !event.shiftKey)
+      ) {
+        if (history.future.length === 0) return
+        event.preventDefault()
+        dispatch({ type: 'redo' })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [history.past.length, history.future.length])
+
   const tradeMetric = activePlan?.trades[0]
 
   return (
@@ -843,13 +886,12 @@ export function Studio() {
           <div className="wordmark">
             <svg
               className="brand-mark"
-              width="20"
-              height="20"
-              viewBox="0 0 20 20"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
               aria-hidden="true"
             >
-              <path d="M2 16Q7 4 18 4" />
-              <circle cx="10" cy="8.5" r="2.2" />
+              <path d="M3 18C8 9 13 6 21 6M3 18C9 12 14 11 21 11M3 18C9 15 15 16 21 16" />
             </svg>
             <span>contour</span>
           </div>
@@ -857,8 +899,10 @@ export function Studio() {
             <h1 id="study-name">{studyHeading}</h1>
             <span className="rev-badge">rev {history.revision}</span>
             <span className="spot-pill" data-testid="pool-price">
-              {basis.base.symbol}/{basis.quote.symbol} ·{' '}
-              {measure.format(basis.spot)}
+              <span>
+                {basis.base.symbol}/{basis.quote.symbol}
+              </span>{' '}
+              <strong>{measure.format(basis.spot)}</strong>
             </span>
             {bootingLive && (
               <span className="status-chip connecting">Connecting Sepolia</span>
@@ -894,8 +938,8 @@ export function Studio() {
         >
           {(
             [
-              { id: 'sepolia', label: 'Sepolia · v4' },
-              { id: 'hedera', label: 'Hedera · V2' },
+              { id: 'sepolia', label: 'Sepolia v4' },
+              { id: 'hedera', label: 'Hedera V2' },
               { id: 'example', label: 'Draft' },
             ] as const
           ).map((item) => (
@@ -949,12 +993,12 @@ export function Studio() {
                     }}
                   >
                     <option value="sepolia">
-                      Ethereum Sepolia · Uniswap v4
+                      Ethereum Sepolia (Uniswap v4)
                     </option>
                     <option value="hedera">
-                      Hedera Testnet · SaucerSwap V2
+                      Hedera Testnet (SaucerSwap V2)
                     </option>
-                    <option value="example">Local draft · TOKEN / USDC</option>
+                    <option value="example">Local draft (TOKEN/USDC)</option>
                     <option value="concavity">Concavity study</option>
                   </select>
                 </label>
@@ -1074,12 +1118,16 @@ export function Studio() {
                   </dd>
                 </div>
                 {basis.feePpm !== null && (
-                  <div>
-                    <dt>Fee / spacing</dt>
-                    <dd>
-                      {basis.feePpm / 10000}% · {basis.tickSpacing}
-                    </dd>
-                  </div>
+                  <>
+                    <div>
+                      <dt>Fee tier</dt>
+                      <dd>{basis.feePpm / 10000}%</dd>
+                    </div>
+                    <div>
+                      <dt>Tick spacing</dt>
+                      <dd>{basis.tickSpacing}</dd>
+                    </div>
+                  </>
                 )}
               </dl>
             </div>
@@ -1135,6 +1183,7 @@ export function Studio() {
             className="quiet-action icon-action"
             disabled={history.past.length === 0}
             aria-label="Undo"
+            title="Undo (Ctrl+Z)"
             onClick={() => dispatch({ type: 'undo' })}
           >
             <UndoIcon size={14} />
@@ -1146,6 +1195,7 @@ export function Studio() {
             className="quiet-action icon-action"
             disabled={history.future.length === 0}
             aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z)"
             onClick={() => dispatch({ type: 'redo' })}
           >
             <RedoIcon size={14} />
@@ -1200,35 +1250,37 @@ export function Studio() {
         <div className="status-strip">
           {bootingLive && (
             <p className="quoter-banner">
-              <strong>Uniswap v4</strong> · Reading Ethereum Sepolia pool state
-              and on-chain Quoter…
+              <strong>Uniswap v4</strong>{' '}
+              <span>
+                Reading Ethereum Sepolia pool state and on-chain Quoter…
+              </span>
             </p>
           )}
           {!bootingLive && basis.market === 'sepolia' && basis.liveQuote && (
             <p className="quoter-banner">
-              <strong>Uniswap v4 Quoter</strong> · On-chain{' '}
-              {measure.format(
-                Number(
-                  formatUnits(
-                    BigInt(basis.liveQuote.inputRaw),
-                    basis.liveQuote.inputDecimals,
+              <strong>Uniswap v4 Quoter</strong>{' '}
+              <span className="mono">
+                {measure.format(
+                  Number(
+                    formatUnits(
+                      BigInt(basis.liveQuote.inputRaw),
+                      basis.liveQuote.inputDecimals,
+                    ),
                   ),
-                ),
-              )}{' '}
-              {basis.liveQuote.inputSymbol} {'-> '}
-              {measure.format(
-                Number(
-                  formatUnits(
-                    BigInt(basis.liveQuote.outputRaw),
-                    basis.liveQuote.outputDecimals,
+                )}{' '}
+                {basis.liveQuote.inputSymbol} {'→ '}
+                {measure.format(
+                  Number(
+                    formatUnits(
+                      BigInt(basis.liveQuote.outputRaw),
+                      basis.liveQuote.outputDecimals,
+                    ),
                   ),
-                ),
-              )}{' '}
-              {basis.liveQuote.outputSymbol}
-              <span>
-                · Spot {measure.format(basis.spot)} {basis.quote.symbol}/
-                {basis.base.symbol} · Fee{' '}
-                {basis.feePpm ? basis.feePpm / 10000 : 0.3}%
+                )}{' '}
+                {basis.liveQuote.outputSymbol}
+              </span>{' '}
+              <span className="meta-muted">
+                Fee {basis.feePpm ? basis.feePpm / 10000 : 0.3}%
               </span>
             </p>
           )}
@@ -1368,8 +1420,7 @@ export function Studio() {
               </>
             ) : (
               <p className="inventory empty-inventory">
-                Compile a feasible study to inspect inventory distribution and
-                exact token commitments.
+                Compile a valid plan to inspect inventory and token commitments.
               </p>
             )}
           </section>
@@ -1417,10 +1468,10 @@ export function Studio() {
                   </div>
                   {activeRecorded && (
                     <div className="recorded-banner" role="status">
-                      <p>
-                        <strong>{activeRecorded.badge}</strong> ·{' '}
-                        {activeRecorded.summary}
-                      </p>
+                      <span className="version-tag">
+                        {activeRecorded.badge}
+                      </span>
+                      <p>{activeRecorded.summary}</p>
                       <div className="toolbar-buttons">
                         <button
                           type="button"
@@ -1464,14 +1515,14 @@ export function Studio() {
                       />
                     </label>
                     <div className="prompt-chips">
-                      {SAMPLE_PROMPTS.map((sample, idx) => (
+                      {SAMPLE_PROMPTS.map((sample) => (
                         <button
-                          key={sample}
+                          key={sample.label}
                           type="button"
                           className="prompt-chip"
-                          onClick={() => setDescription(sample)}
+                          onClick={() => setDescription(sample.text)}
                         >
-                          Prompt {idx + 1}
+                          {sample.label}
                         </button>
                       ))}
                     </div>
@@ -1707,7 +1758,7 @@ export function Studio() {
                 ? tradeMetric
                   ? tradeMetric.holdMove !== null &&
                     tradeMetric.holdMove !== undefined
-                    ? `${measure.format(tradeMetric.holdMove)}% -> ${measure.format(tradeMetric.move)}%`
+                    ? `${measure.format(tradeMetric.holdMove)}% → ${measure.format(tradeMetric.move)}%`
                     : `${measure.format(tradeMetric.move)}%`
                   : measure.format(marketMetric(activePlan, basis.spot))
                 : '—'}
@@ -1789,7 +1840,10 @@ export function Studio() {
         <div className="inline-controls">
           <div>
             <h2 id="start-design-title">Start design</h2>
-            <p>Choose a payoff baseline, describe a mandate, or import.</p>
+            <p>
+              Start from a payoff shape, describe a mandate, or import a
+              blueprint.
+            </p>
           </div>
           <button
             type="button"
@@ -1823,9 +1877,10 @@ export function Studio() {
               <button
                 type="button"
                 className="quiet-action primary-action"
+                aria-label={`Use ${entry.name} template`}
                 onClick={() => applyPreset(entry.name)}
               >
-                Use {entry.name} template
+                Use template
               </button>
             </article>
           ))}
@@ -1911,14 +1966,14 @@ export function Studio() {
                 />
               </label>
               <div className="prompt-chips">
-                {SAMPLE_PROMPTS.map((sample, idx) => (
+                {SAMPLE_PROMPTS.map((sample) => (
                   <button
-                    key={sample}
+                    key={sample.label}
                     type="button"
                     className="prompt-chip"
-                    onClick={() => setDescription(sample)}
+                    onClick={() => setDescription(sample.text)}
                   >
-                    Sample {idx + 1}
+                    {sample.label}
                   </button>
                 ))}
               </div>
