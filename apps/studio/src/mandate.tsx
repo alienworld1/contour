@@ -15,6 +15,7 @@ import type {
 } from '../../../packages/contracts/compile.ts'
 import { inventoryAt } from '../../../packages/contracts/geometry.ts'
 import { editable, measure, signed } from './study.ts'
+import { HelpTip } from './onboarding.tsx'
 import { PinIcon, PinOffIcon, PlusIcon, TrashIcon } from './icons.tsx'
 
 function formatTokenRaw(raw: string, decimals: number) {
@@ -66,11 +67,13 @@ export function ReserveControl({
   value,
   onChange,
   onEndEdit,
+  highlighted,
 }: {
   basis: Snapshot
   value: string
   onChange: (value: string) => void
   onEndEdit: () => void
+  highlighted?: boolean
 }) {
   const quote = basis.quote.symbol
   const maxQuote = tokenAmount(basis.quote)
@@ -78,7 +81,17 @@ export function ReserveControl({
     ? Math.min(maxQuote, Math.max(0, Number(value)))
     : 0
   return (
-    <div className="form-section" id="studio-reserve">
+    <div
+      className="form-section has-help"
+      id="studio-reserve"
+      data-guide-highlight={highlighted || undefined}
+    >
+      <span className="section-help-anchor">
+        <HelpTip
+          topic="Cash reserve outside LP"
+          body="Cash kept completely outside LP positions so it stays free to spend no matter where the price moves."
+        />
+      </span>
       <AmountField
         label="Quote reserve minimum"
         value={value}
@@ -190,8 +203,14 @@ export function Capacity({
   const base = basis.base.symbol
   const limits = basis.domain
   return (
-    <fieldset className="form-section checkpoints">
+    <fieldset className="form-section checkpoints has-help">
       <legend>Market capacity</legend>
+      <span className="section-help-anchor">
+        <HelpTip
+          topic="Market capacity"
+          body="Optional market-depth rule: cap how much a swap of a given size moves the pool price, or require minimum liquidity inside a price band."
+        />
+      </span>
       <label className="field">
         <span>Depth requirement</span>
         <select
@@ -360,8 +379,14 @@ export function Checkpoints({
   }, [selected, points.length])
 
   return (
-    <fieldset className="form-section checkpoints" ref={fieldsetRef}>
+    <fieldset className="form-section checkpoints has-help" ref={fieldsetRef}>
       <legend>Payoff checkpoints</legend>
+      <span className="section-help-anchor">
+        <HelpTip
+          topic="Payoff checkpoints"
+          body="Price points where you set a desired portfolio value. Soft points are targets the compiler approximates; Pinned points are hard constraints."
+        />
+      </span>
       <table className="checkpoint-table">
         <thead>
           <tr>
@@ -552,6 +577,11 @@ export function Resolution({
       <span id="resolution-title" className="resolution-label">
         Max positions
       </span>
+      <HelpTip
+        topic="Max positions"
+        align="left"
+        body="Maximum number of LP ranges (0–3). Zero holds all tokens outside the pool. More ranges fit your curve closer but cost more gas to mint."
+      />
       <div className="detents" role="group" aria-labelledby="resolution-title">
         {ceilings.map((value) => (
           <button
@@ -669,10 +699,12 @@ export function Inventory({
   basis,
   plan,
   cursor,
+  highlighted,
 }: {
   basis: Snapshot
   plan: Plan
   cursor: number
+  highlighted?: boolean
 }) {
   const { insideBase, insideQuote, active, value } = inventoryAt(plan, cursor)
   const parts = [
@@ -710,10 +742,21 @@ export function Inventory({
     },
   ]
   return (
-    <section className="inventory" aria-labelledby="inventory-title">
+    <section
+      className="inventory"
+      aria-labelledby="inventory-title"
+      data-guide-highlight={highlighted || undefined}
+    >
       <div className="inline-controls">
         <div>
-          <h2 id="inventory-title">Modeled inventory</h2>
+          <div className="heading-with-help">
+            <h2 id="inventory-title">Modeled inventory</h2>
+            <HelpTip
+              topic="Modeled inventory"
+              align="left"
+              body="Splits your portfolio at the selected hypothetical price into free wallet tokens versus tokens inside LP positions, which require withdrawal to spend."
+            />
+          </div>
           <p>
             At hypothetical price {measure.format(cursor)} {basis.quote.symbol}{' '}
             per {basis.base.symbol}

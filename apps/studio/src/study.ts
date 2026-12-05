@@ -33,21 +33,24 @@ export const editable = (value: number) =>
 export const templates = [
   {
     name: 'The Commons',
-    description: 'Balanced market depth with a strict quote reserve.',
+    description:
+      'Keep a strict quote reserve while deepening the pool around spot.',
     reserve: 0.4,
     downWeight: 0.72,
     upWeight: 0.68,
   },
   {
     name: 'The Staircase',
-    description: 'Gradual conversion into quote as price climbs.',
+    description:
+      'Gradually convert your volatile token into quote as the price rises.',
     reserve: 0.2,
     downWeight: 0.28,
     upWeight: 0.94,
   },
   {
     name: 'The Anchor',
-    description: 'Keep most quote assets free outside positions.',
+    description:
+      'Keep most quote cash free outside the pool, deploying only a slice.',
     reserve: 0.7,
     downWeight: 0.55,
     upWeight: 0.36,

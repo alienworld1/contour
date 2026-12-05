@@ -13,6 +13,8 @@ import { inventoryAt } from '../../../packages/contracts/geometry.ts'
 import type { Wall } from '../../../packages/contracts/geometry.ts'
 import { compact, editable, measure, signed } from './study.ts'
 import { NumberField } from './mandate.tsx'
+import { HelpTip, PlanSummary } from './onboarding.tsx'
+import type { GuideHighlight } from './onboarding.tsx'
 import type { Overlay } from './committee.tsx'
 import { PinIcon, PlusIcon, WarningIcon } from './icons.tsx'
 
@@ -34,6 +36,7 @@ type Props = {
   selected: string
   cursor: number
   addMode?: boolean
+  guideHighlight?: GuideHighlight
   highlightedRange?: number | null
   onHighlightRange?: (index: number | null) => void
   onDrag: (id: string, value: string) => void
@@ -65,6 +68,7 @@ export function Plots({
   selected,
   cursor,
   addMode = false,
+  guideHighlight = null,
   highlightedRange = null,
   onHighlightRange,
   onDrag,
@@ -329,20 +333,45 @@ export function Plots({
       ? price(basis.spot) - 6
       : price(basis.spot) + 6
   const spotGuideAnchor = price(basis.spot) > right - 88 ? 'end' : 'start'
+  const spotDiffPct =
+    ((cursor - basis.spot) / Math.max(1e-12, basis.spot)) * 100
+  const showSpotDelta =
+    Math.abs(cursor - basis.spot) > Math.max(1e-9, basis.spot * 0.002)
+  const scenarios = [-25, -10, 10, 25]
+    .map((pct) => ({
+      pct,
+      label: `${pct > 0 ? '+' : ''}${pct}%`,
+      price: Number((basis.spot * (1 + pct / 100)).toPrecision(6)),
+    }))
+    .filter((s) => s.price >= basis.domain[0] && s.price <= basis.domain[1])
 
   return (
     <div className="plot-sheet" ref={canvas}>
-      <figure aria-labelledby="payoff-heading" className="payoff-figure">
+      <figure
+        id="studio-payoff"
+        aria-labelledby="payoff-heading"
+        className="payoff-figure"
+        data-guide-highlight={guideHighlight === 'payoff' || undefined}
+      >
         <figcaption className="plot-caption">
           <div>
-            <h2 id="payoff-heading">
-              Payoff
-              {addMode && (
-                <span className="mode-badge">Click plot to add checkpoint</span>
-              )}
-            </h2>
+            <div className="heading-with-help">
+              <h2 id="payoff-heading">
+                Payoff
+                {addMode && (
+                  <span className="mode-badge">
+                    Click plot to add checkpoint
+                  </span>
+                )}
+              </h2>
+              <HelpTip
+                topic="Payoff"
+                align="left"
+                body="Shows your modeled portfolio value across prices (solid line) versus simply holding your tokens (dashed line). Providing liquidity makes the curve concave: you hold more quote if price rises and more base if price falls."
+              />
+            </div>
             <p className="meta-row">
-              <span>Principal in {quote}</span>
+              <span>Portfolio value in {quote}</span>
               <span className="meta-muted">Excludes fees and gas</span>
             </p>
           </div>
@@ -728,10 +757,25 @@ export function Plots({
                   {signed.format(inspectedCompiled.difference)})
                 </span>
               )}
-              {inspectedPoint.pinned && (
+              <span>
+                (
+                {signed.format(
+                  (inspectedCompiled?.compiled ??
+                    Number(inspectedPoint.target)) -
+                    holdValue(basis, inspectedPoint.price),
+                )}{' '}
+                vs hold)
+              </span>
+              {inspectedPoint.pinned ? (
                 <span className="hud-pin">
                   <PinIcon size={12} /> Pinned
                 </span>
+              ) : (
+                !readOnly && (
+                  <span className="hud-hint">
+                    Drag hollow dots ↕ to reshape
+                  </span>
+                )
               )}
             </div>
           )}
@@ -796,10 +840,19 @@ export function Plots({
         </div>
       </figure>
 
+      <PlanSummary basis={basis} plan={plan} cursor={cursor} stale={stale} />
+
       <figure className="liquidity-figure">
         <figcaption className="plot-caption">
           <div>
-            <h2>Liquidity cross-section</h2>
+            <div className="heading-with-help">
+              <h2>Liquidity cross-section</h2>
+              <HelpTip
+                topic="Liquidity cross-section"
+                align="left"
+                body="Shows active liquidity across prices. Gray is existing pool depth; blue is your proposed positions stacked on top."
+              />
+            </div>
             <p className="meta-row">
               <span>Active pool and added depth</span>
             </p>
@@ -1227,16 +1280,49 @@ export function Plots({
         </section>
       )}
 
-      <section className="scrubber section-inset" aria-label="Price Scrubber">
+      <section
+        id="studio-scrubber"
+        className="scrubber section-inset"
+        aria-label="Price Scrubber"
+        data-guide-highlight={guideHighlight === 'scrubber' || undefined}
+      >
         <div className="inline-controls">
           <label htmlFor="price-scrubber">
             Hypothetical price <strong>{measure.format(cursor)}</strong> {unit}
+            {showSpotDelta && (
+              <span className="scrubber-delta">
+                {' '}
+                ({signed.format(Number(spotDiffPct.toFixed(1)))}% vs pool)
+              </span>
+            )}
           </label>
           <div className="inline-controls">
             {addMode && (
               <span className="scrubber-hint">
                 <PlusIcon size={13} /> Click Payoff plot to place checkpoint
               </span>
+            )}
+            {scenarios.length > 0 && (
+              <div
+                className="scenario-chips"
+                role="group"
+                aria-label="Quick price scenarios"
+              >
+                {scenarios.map((item) => (
+                  <button
+                    key={item.pct}
+                    type="button"
+                    className="scenario-chip"
+                    aria-pressed={
+                      Math.abs(cursor - item.price) <=
+                      Math.max(1e-9, item.price * 0.002)
+                    }
+                    onClick={() => onScrub(item.price)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             )}
             <button
               type="button"

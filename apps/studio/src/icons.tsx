@@ -201,3 +201,20 @@ export function ChevronDownIcon(props: IconProps) {
     </Icon>
   )
 }
+
+export function CompassIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <polygon points="15.5,8.5 13.4,13.4 8.5,15.5 10.6,10.6" />
+    </Icon>
+  )
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M6 6 18 18M18 6 6 18" />
+    </Icon>
+  )
+}

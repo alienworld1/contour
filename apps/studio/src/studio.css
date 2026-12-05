@@ -2464,6 +2464,307 @@ dialog::backdrop {
   font-size: 0.79rem;
 }
 
+/* Onboarding strip, plain-English summary, scenario chips, and HelpTip */
+.guide-strip {
+  margin-bottom: 0.9rem;
+  padding: 0.7rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.guide-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.9rem;
+}
+
+.guide-copy {
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+}
+
+.guide-copy strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.guide-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.guide-progress {
+  font-size: 0.74rem;
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--positive);
+  font-weight: 600;
+}
+
+.guide-dismiss {
+  min-height: 28px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.76rem;
+}
+
+.guide-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.guide-step-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.26rem 0.62rem;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink-muted);
+  font-size: 0.77rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.guide-step-btn:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+
+.guide-step-btn.done {
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.guide-step-btn.done svg {
+  color: var(--positive);
+}
+
+.guide-step-btn[aria-pressed='true'] {
+  background: var(--citron);
+  color: var(--citron-ink);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+[data-theme='dark'] .guide-step-btn[aria-pressed='true'] {
+  border-color: var(--citron);
+}
+
+.guide-detail {
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 1rem;
+}
+
+.guide-detail p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--ink);
+  flex: 1 1 300px;
+}
+
+.guide-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.plan-summary {
+  padding: 0.55rem 0.75rem;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--cobalt-strong);
+  background: var(--bg);
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.81rem;
+  color: var(--ink);
+}
+
+.plan-summary p {
+  margin: 0;
+}
+
+.plan-summary.stale {
+  opacity: 0.65;
+}
+
+.plan-summary-hypothetical {
+  font-size: 0.77rem;
+  color: var(--ink-muted);
+}
+
+.plan-summary-hypothetical strong {
+  color: var(--ink);
+}
+
+.heading-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  flex-wrap: wrap;
+}
+
+.form-section.has-help {
+  position: relative;
+}
+
+.form-section.has-help > legend,
+.form-section.has-help > .field > span:first-child {
+  padding-right: 1.75rem;
+}
+
+.section-help-anchor {
+  position: absolute;
+  top: 0.78rem;
+  right: 0;
+  z-index: 15;
+}
+
+.help-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.help-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--ink-muted);
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background-color 120ms ease;
+}
+
+.help-trigger:hover,
+.help-trigger[aria-expanded='true'] {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: var(--citron-soft);
+}
+
+.help-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 45;
+  width: min(280px, 78vw);
+  padding: 0.65rem 0.75rem;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 400;
+  text-align: left;
+  color: var(--ink);
+}
+
+.help-popover.align-right {
+  right: 0;
+}
+
+.help-popover.align-left {
+  left: 0;
+}
+
+.help-popover strong {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.help-popover p {
+  margin: 0;
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+
+.scenario-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.scenario-chip {
+  min-height: 26px;
+  padding: 0.14rem 0.48rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink-muted);
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color 110ms ease,
+    background-color 110ms ease,
+    color 110ms ease;
+}
+
+.scenario-chip:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+
+.scenario-chip[aria-pressed='true'] {
+  border-color: var(--cobalt-strong);
+  background: var(--cobalt-soft);
+  color: var(--cobalt-strong);
+  font-weight: 600;
+}
+
+.scrubber-delta {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--cobalt-strong);
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.hud-hint {
+  color: var(--ink-muted);
+}
+
+[data-guide-highlight='true'] {
+  outline: 2px solid var(--cobalt-strong);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
 @media (max-width: 900px) {
   .global-header,
   .instrument-toolbar,
@@ -2482,6 +2783,22 @@ dialog::backdrop {
     width: auto;
     max-height: 78vh;
     overflow-y: auto;
+  }
+
+  .help-popover,
+  .help-popover.align-left,
+  .help-popover.align-right {
+    position: fixed;
+    left: 0.75rem;
+    right: 0.75rem;
+    top: auto;
+    bottom: 4.5rem;
+    width: auto;
+    max-width: none;
+  }
+
+  .guide-strip {
+    padding: 0.65rem 0.75rem;
   }
 
   .wallet-activity ul {

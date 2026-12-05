@@ -66,7 +66,16 @@ import { AgentSheet, useAgent } from './agent.tsx'
 import { WalletExecution } from './wallet.tsx'
 import { latestWalletDesign, sepoliaChain, useWallet } from './wallet-state.ts'
 import {
+  GUIDE_STEPS,
+  HelpTip,
+  OnboardingStrip,
+  loadGuideState,
+  saveGuideState,
+} from './onboarding.tsx'
+import type { GuideHighlight, GuideState, GuideStepId } from './onboarding.tsx'
+import {
   CommitteeIcon,
+  CompassIcon,
   LayersIcon,
   MoonIcon,
   PlusIcon,
@@ -243,6 +252,12 @@ export function Studio() {
   const [presetOpen, setPresetOpen] = useState(false)
   const [modalMandateOpen, setModalMandateOpen] = useState(false)
   const presetDialog = useRef<HTMLDialogElement>(null)
+  const [guideState, setGuideState] = useState<GuideState>(loadGuideState)
+  const [activeGuideStep, setActiveGuideStep] = useState<GuideStepId | null>(
+    null,
+  )
+  const [previousBeforeWall, setPreviousBeforeWall] =
+    useState<ContextChoice | null>(null)
 
   const [committeeOpen, setCommitteeOpen] = useState(false)
   const [committeeView, setCommitteeView] = useState<'compare' | 'design'>(
@@ -293,6 +308,24 @@ export function Studio() {
     study.checkpoints
       .map((p) => checkpointWall(basis, study.checkpoints, p))
       .find(Boolean)
+  const hasWall = Boolean(wall)
+
+  function markGuideDone(step: GuideStepId) {
+    setGuideState((current) =>
+      current.completed.includes(step)
+        ? current
+        : { ...current, completed: [...current.completed, step] },
+    )
+  }
+
+  // Persist onboarding guide state & mark wall milestone when triggered.
+  useEffect(() => {
+    saveGuideState(guideState)
+  }, [guideState])
+
+  useEffect(() => {
+    if (hasWall) markGuideDone('wall')
+  }, [hasWall])
 
   // Handle dark/light root attribute & persistence.
   useEffect(() => {
@@ -479,9 +512,12 @@ export function Studio() {
     setCursor(next.spot)
     setPoolMessage('')
     setHighlightedRange(null)
+    if (next.market !== 'concavity') {
+      setPreviousBeforeWall(null)
+    }
     if (resetDesign) {
       const templateName: Template =
-        history.present.name === 'Manual study'
+        next.market === 'concavity' || history.present.name === 'Manual study'
           ? 'The Commons'
           : history.present.name
       const nextStudy = fromTemplate(next, templateName)
@@ -540,6 +576,7 @@ export function Studio() {
     setHighlightedRange(null)
     setPresetOpen(false)
     setModalMandateOpen(false)
+    markGuideDone('shape')
   }
 
   function startBlank() {
@@ -585,6 +622,7 @@ export function Studio() {
 
   function editStudy(change: (current: Study) => Study, key?: string) {
     userTouchedRef.current = true
+    markGuideDone('sculpt')
     dispatch({
       type: 'edit',
       key,
@@ -880,6 +918,33 @@ export function Studio() {
   const footerPlan = activeRecorded ? canvasPlan : activePlan
   const tradeMetric = footerPlan?.trades[0]
 
+  const guideHighlight: GuideHighlight =
+    !guideState.dismissed && !activeRecorded && !committeeOpen
+      ? activeGuideStep === 'sculpt'
+        ? 'payoff'
+        : activeGuideStep === 'scrub'
+          ? 'scrubber'
+          : null
+      : null
+
+  function handleSelectGuideStep(step: GuideStepId | null) {
+    setActiveGuideStep(step)
+    if (step === 'sculpt' || step === 'scrub') {
+      const targetId = step === 'sculpt' ? 'studio-payoff' : 'studio-scrubber'
+      requestAnimationFrame(() => {
+        const el = document.getElementById(targetId)
+        if (!el) return
+        const reduced = window.matchMedia?.(
+          '(prefers-reduced-motion: reduce)',
+        ).matches
+        el.scrollIntoView({
+          behavior: reduced ? 'auto' : 'smooth',
+          block: 'nearest',
+        })
+      })
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="global-header">
@@ -1137,6 +1202,27 @@ export function Studio() {
           <button
             type="button"
             className="quiet-action icon-action"
+            aria-pressed={!guideState.dismissed}
+            onClick={() => {
+              if (guideState.dismissed) {
+                const nextStep =
+                  GUIDE_STEPS.find((s) => !guideState.completed.includes(s.id))
+                    ?.id ?? 'shape'
+                setGuideState((current) => ({ ...current, dismissed: false }))
+                setActiveGuideStep(nextStep)
+              } else {
+                setGuideState((current) => ({ ...current, dismissed: true }))
+                setActiveGuideStep(null)
+              }
+            }}
+          >
+            <CompassIcon size={14} />
+            Guide
+          </button>
+
+          <button
+            type="button"
+            className="quiet-action icon-action"
             onClick={() => setBlueprintView({ kind: 'share' })}
           >
             <ShareIcon size={14} />
@@ -1219,10 +1305,12 @@ export function Studio() {
             className="quiet-action icon-action"
             aria-pressed={committeeOpen}
             onClick={() => {
-              setCommitteeOpen((open) => {
-                if (!open) setCommitteeView('compare')
-                return !open
-              })
+              const nextOpen = !committeeOpen
+              if (nextOpen) {
+                setCommitteeView('compare')
+                markGuideDone('committee')
+              }
+              setCommitteeOpen(nextOpen)
               setActiveRecordedId(undefined)
             }}
           >
@@ -1350,6 +1438,50 @@ export function Studio() {
       )}
 
       <main className="workspace">
+        {!guideState.dismissed && !activeRecorded && !committeeOpen && (
+          <OnboardingStrip
+            basis={basis}
+            activeTemplate={design.name}
+            activeStep={activeGuideStep}
+            completed={guideState.completed}
+            canReturnFromWall={Boolean(previousBeforeWall)}
+            onSelectStep={handleSelectGuideStep}
+            onSelectPreset={(name) => applyPreset(name)}
+            onScrubPercent={(pct) => {
+              const raw = basis.spot * (1 + pct / 100)
+              const clamped = Math.min(
+                basis.domain[1],
+                Math.max(basis.domain[0], Number(raw.toPrecision(6))),
+              )
+              setCursor(clamped)
+              markGuideDone('scrub')
+            }}
+            onResetPrice={() => setCursor(basis.spot)}
+            onTryWall={() => {
+              if (basis.market !== 'concavity') {
+                setPreviousBeforeWall(choiceFor(basis))
+              }
+              markGuideDone('wall')
+              void switchContext({ market: 'concavity', invert: false })
+            }}
+            onReturnFromWall={() => {
+              if (!previousBeforeWall) return
+              const target = previousBeforeWall
+              setPreviousBeforeWall(null)
+              void switchContext(target)
+            }}
+            onOpenCommittee={() => {
+              markGuideDone('committee')
+              setCommitteeView('compare')
+              setCommitteeOpen(true)
+              setActiveRecordedId(undefined)
+            }}
+            onDismiss={() => {
+              setGuideState((current) => ({ ...current, dismissed: true }))
+              setActiveGuideStep(null)
+            }}
+          />
+        )}
         <div
           className={`studio-grid${committeeOpen ? ' committee-mode' : ''}`}
           data-mobile-view={committeeView}
@@ -1371,6 +1503,7 @@ export function Studio() {
               selected={selected}
               cursor={cursor}
               addMode={addMode && !committeeOpen}
+              guideHighlight={guideHighlight}
               highlightedRange={highlightedRange}
               onHighlightRange={setHighlightedRange}
               onDrag={(id, target) => {
@@ -1391,7 +1524,15 @@ export function Studio() {
               onSelect={(id) => {
                 setSelected(id)
               }}
-              onScrub={(price) => setCursor(price)}
+              onScrub={(price) => {
+                setCursor(price)
+                if (
+                  Math.abs(price - visibleBasis.spot) >
+                  Math.max(1e-9, visibleBasis.spot * 0.002)
+                ) {
+                  markGuideDone('scrub')
+                }
+              }}
               onAddAt={(price, target) => addCheckpoint(price, target)}
               onUseWallLimit={useWallLimit}
               onEditWallPins={() => {
@@ -1433,8 +1574,20 @@ export function Studio() {
             >
               <div className="inspector-heading">
                 <div>
-                  <h2>Liquidity Committee</h2>
+                  <div className="heading-with-help">
+                    <h2>Liquidity Committee</h2>
+                    <HelpTip
+                      topic="Liquidity Committee"
+                      body="CFO prioritizes reserves and curve fit; Market Maker prioritizes trading depth. Both call the same deterministic compiler. Nothing executes without your approval."
+                    />
+                  </div>
                   <p>Independent CFO and Market Maker proposals</p>
+                  {!visibleRun && (
+                    <p className="field-note">
+                      Inspect a recorded debate right away, or describe a
+                      mandate below.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1683,7 +1836,7 @@ export function Studio() {
                     {basis.balances === 'account'
                       ? 'Account balances'
                       : basis.market === 'sepolia' || basis.market === 'hedera'
-                        ? 'Example balances'
+                        ? 'Sample balances · live pool'
                         : basis.reference}
                   </p>
                 </div>
@@ -1826,7 +1979,10 @@ export function Studio() {
             <button
               type="button"
               className="quiet-action primary-action"
-              onClick={() => setCommitteeOpen(true)}
+              onClick={() => {
+                markGuideDone('committee')
+                setCommitteeOpen(true)
+              }}
             >
               Convene for Hedera
             </button>
