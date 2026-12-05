@@ -2,24 +2,6 @@ import { z } from 'zod'
 import { snapshot } from '../../../packages/contracts/compile.ts'
 import { committeeRun } from '../../../packages/contracts/committee.ts'
 
-const mintEvidence = z.object({
-  serial: z.string(),
-  txId: z.string(),
-  hashscanUrl: z.string(),
-})
-
-const hederaReceipt = z.object({
-  topicId: z.string(),
-  decisionSequence: z.number(),
-  outcomeSequence: z.number(),
-  decisionHashSha256: z.string(),
-  outcomeHashSha256: z.string(),
-  mints: z.array(mintEvidence),
-  decisionUrl: z.string(),
-  outcomeUrl: z.string(),
-  topicUrl: z.string(),
-})
-
 export const recordedSession = z.object({
   id: z.string(),
   title: z.string(),
@@ -27,7 +9,7 @@ export const recordedSession = z.object({
   summary: z.string(),
   basis: snapshot,
   run: committeeRun,
-  hederaReceipt: hederaReceipt.optional(),
+  evidencePath: z.literal('/evidence/index.html#hedera').optional(),
 })
 
 const recordedArchive = z.object({
@@ -36,7 +18,6 @@ const recordedArchive = z.object({
 })
 
 export type RecordedSession = z.infer<typeof recordedSession>
-export type HederaReceiptEvidence = z.infer<typeof hederaReceipt>
 
 let cached: Promise<RecordedSession[]> | undefined
 

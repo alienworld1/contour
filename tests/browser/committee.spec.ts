@@ -173,28 +173,33 @@ test('confirms an inferred mandate and compares evaluated proposals with the key
   await expect(page.getByTestId('committee-payoff-overlay')).toHaveCount(0)
 })
 
-test('replays recorded Hedera SaucerSwap V2 + HCS session and inspects Evaluated frontier', async ({
+test('keeps the Hedera reconstruction and its metrics separate from the active study', async ({
   page,
 }) => {
   await page.goto('/?market=draft')
   await page.getByRole('button', { name: 'Convene Committee' }).click()
   const switcher = page.getByRole('region', {
-    name: 'Recorded verification sessions',
+    name: 'Committee replays',
   })
   await expect(switcher).toBeVisible()
-  await switcher
-    .getByRole('button', { name: 'Hedera Testnet: SaucerSwap V2 + HCS' })
-    .click()
-  const receipt = page.getByRole('region', {
-    name: 'Hedera execution and HCS decision receipt',
-  })
-  await expect(receipt).toBeVisible()
+  await switcher.getByRole('button', { name: 'Hedera: SaucerSwap V2' }).click()
   await expect(
-    receipt.getByRole('link', { name: 'Mint #503' }),
-  ).toHaveAttribute('href', /hashscan.io\/testnet\/transaction/)
-  await expect(
-    receipt.getByRole('link', { name: 'Topic 0.0.11716777' }),
+    switcher.getByText('Reconstruction', { exact: true }),
   ).toBeVisible()
+  await expect(
+    switcher.getByRole('link', { name: 'Verified Hedera execution' }),
+  ).toHaveAttribute('href', '/evidence/index.html#hedera')
+  await expect(page.getByRole('link', { name: 'Mint #503' })).toHaveCount(0)
+
+  const footer = page.getByRole('contentinfo', {
+    name: 'Compilation and execution',
+  })
+  await expect(footer).toContainText('Free SAUCE')
+  await expect(footer).toContainText('1,451.28665')
+  await expect(footer).toContainText('91.94087809 SAUCE')
+  await page.getByRole('button', { name: 'Show CFO original' }).click()
+  await expect(footer).toContainText('3,204.16995')
+  await expect(footer.getByTestId('compile-status')).toHaveCount(0)
   await expect(page.getByTestId('committee-payoff-overlay')).toBeVisible()
 
   await switcher
@@ -213,6 +218,41 @@ test('replays recorded Hedera SaucerSwap V2 + HCS session and inspects Evaluated
   await expect(
     page.getByRole('button', { name: 'Return to active study' }),
   ).toHaveCount(0)
+  await expect(footer).toContainText('Free USDC')
+  await expect(footer.getByTestId('compile-status')).toBeVisible()
+})
+
+test('shows verified Hedera receipts and excludes unmeasured benchmark rows from misses', async ({
+  page,
+}) => {
+  await page.goto('/evidence/index.html#hedera')
+  const evidence = page.locator('#hedera')
+  await expect(evidence).toContainText('f191ce89-045a-470f-8fbc-4475bec27ffd')
+  await expect(evidence.getByRole('link', { name: /seq 6/ })).toHaveAttribute(
+    'href',
+    /mirrornode\.hedera\.com.*\/messages\/6$/,
+  )
+  await expect(evidence.getByRole('link', { name: /seq 7/ })).toHaveAttribute(
+    'href',
+    /mirrornode\.hedera\.com.*\/messages\/7$/,
+  )
+  const benchmark = page.locator('#committee')
+  const summary = benchmark.locator('.kpi').filter({
+    has: page.getByText('committee', { exact: true }),
+  })
+  await expect(summary).toContainText('2 correct')
+  await expect(summary).toContainText('8 unmeasured')
+  await expect(summary).not.toContainText('missed')
+  await expect(
+    benchmark.getByText(/Interrupted attempts in additional runs/),
+  ).toContainText('single (2), committee (6)')
+  const committeeRows = benchmark.getByRole('row').filter({
+    has: page.getByRole('cell', { name: 'committee', exact: true }),
+  })
+  await expect(
+    committeeRows.getByRole('cell', { name: 'Unmeasured' }),
+  ).toHaveCount(8)
+  await expect(committeeRows.getByRole('cell', { name: 'Miss' })).toHaveCount(0)
 })
 
 test('live Gemini draft and Committee decision in Studio', async ({ page }) => {

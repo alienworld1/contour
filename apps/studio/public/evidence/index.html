@@ -343,6 +343,11 @@
         color: var(--persimmon-strong);
       }
 
+      .chip.incomplete {
+        background: var(--surface-muted);
+        color: var(--ink);
+      }
+
       .two-col {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -553,8 +558,9 @@
         <section class="card" id="hedera">
           <h2>Hedera Testnet: SaucerSwap V2 &amp; HCS</h2>
           <p class="sub">
-            Autonomous agent execution bounded by caller authorization envelope,
-            separate position removals, and linked HCS decision/outcome hashes.
+            The HCS decision and outcome records for run
+            <code>f191ce89-045a-470f-8fbc-4475bec27ffd</code> link two confirmed
+            SaucerSwap V2 mints.
           </p>
           <dl class="kv">
             <div>
@@ -580,7 +586,7 @@
               <dt>HCS Decision #6 (SELECT)</dt>
               <dd class="mono">
                 <a
-                  href="https://hashscan.io/testnet/topic/0.0.11716777"
+                  href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/6"
                   target="_blank"
                   rel="noreferrer"
                   >seq 6 (16a4c356...41283)</a
@@ -591,7 +597,7 @@
               <dt>HCS Outcome #7 (Reconciled)</dt>
               <dd class="mono">
                 <a
-                  href="https://hashscan.io/testnet/topic/0.0.11716777"
+                  href="https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/7"
                   target="_blank"
                   rel="noreferrer"
                   >seq 7 (f83d95d7...60a15)</a
@@ -642,25 +648,33 @@
       </div>
 
       <section class="card" id="committee">
-        <h2>Liquidity Committee Benchmark (10 Cases × 4 Methods)</h2>
+        <h2 id="committee-heading">
+          Liquidity Committee Benchmark (10 Cases × 4 Methods)
+        </h2>
         <p class="sub" id="committee-summary">
           Loading benchmark matrix from <code>committee-v1.json</code>…
         </p>
         <div class="kpi-grid" id="committee-kpis"></div>
-        <div class="table-wrap">
+        <p class="sub" id="committee-follow-up" hidden></p>
+        <div
+          class="table-wrap"
+          tabindex="0"
+          role="region"
+          aria-labelledby="committee-heading"
+        >
           <table>
             <thead>
               <tr>
-                <th>Case</th>
-                <th>Method</th>
-                <th>Expected</th>
-                <th>Outcome</th>
-                <th>Match</th>
-                <th class="num">Payoff Error</th>
-                <th class="num">Reserve</th>
-                <th class="num">Metric</th>
-                <th class="num">Solves</th>
-                <th class="num">Elapsed (ms)</th>
+                <th scope="col">Case</th>
+                <th scope="col">Method</th>
+                <th scope="col">Expected</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Result</th>
+                <th scope="col" class="num">Payoff Error</th>
+                <th scope="col" class="num">Reserve</th>
+                <th scope="col" class="num">Metric</th>
+                <th scope="col" class="num">Solves</th>
+                <th scope="col" class="num">Elapsed (ms)</th>
               </tr>
             </thead>
             <tbody id="committee-table"></tbody>
@@ -882,10 +896,16 @@
       fetch('./committee-v1.json')
         .then((r) => r.json())
         .then((data) => {
-          const run = data.runs?.[0]
+          const [run, ...additionalRuns] = data.runs ?? []
           if (!run) return
           document.getElementById('committee-summary').textContent =
-            `Model ${run.model}, ${run.rows.length} evaluations. ${run.conditions}`
+            `Model ${run.model}. ${run.conditions}`
+
+          function resultFor(row) {
+            if (row.outcome === 'UNMEASURED') return 'Unmeasured'
+            if (row.outcome === 'INTERRUPTED') return 'Interrupted'
+            return row.correctDecision ? 'Correct' : 'Miss'
+          }
 
           const methods = [
             'fixed range',
@@ -896,21 +916,67 @@
           const kpis = document.getElementById('committee-kpis')
           methods.forEach((m) => {
             const subset = run.rows.filter((r) => r.method === m)
-            const pass = subset.filter((r) => r.correctDecision).length
+            const counts = {
+              Correct: 0,
+              Miss: 0,
+              Unmeasured: 0,
+              Interrupted: 0,
+            }
+            for (const row of subset) counts[resultFor(row)]++
             const violations = subset.filter(
               (r) => r.hardConstraintViolation,
             ).length
+            const details = [
+              counts.Miss > 0 ? `${counts.Miss} missed` : '',
+              counts.Unmeasured > 0 ? `${counts.Unmeasured} unmeasured` : '',
+              counts.Interrupted > 0 ? `${counts.Interrupted} interrupted` : '',
+              `${violations} observed constraint violations`,
+            ].filter(Boolean)
             const card = document.createElement('div')
             card.className = 'kpi'
-            card.innerHTML = `<div class="label">${m}</div><div class="value">${pass}/${subset.length} correct</div><div class="note">${violations} constraint violations</div>`
+            card.innerHTML = `<div class="label">${m}</div><div class="value">${counts.Correct} correct</div><div class="note">${details.join(' · ')}</div>`
             kpis.appendChild(card)
           })
 
+          const additionalRows = additionalRuns.flatMap(({ rows }) => rows)
+          const interruptions = methods.flatMap((method) => {
+            const count = additionalRows.filter(
+              (row) => row.method === method && row.outcome === 'INTERRUPTED',
+            ).length
+            return count ? [`${method} (${count})`] : []
+          })
+          if (interruptions.length) {
+            const followUp = document.getElementById('committee-follow-up')
+            followUp.textContent = `Interrupted attempts in additional runs · ${interruptions.join(', ')}.`
+            followUp.hidden = false
+          }
+
           const tbody = document.getElementById('committee-table')
           run.rows.forEach((row) => {
-            const tr = document.createElement('tr')
-            tr.innerHTML = `<td>${row.case}</td><td>${row.method}</td><td class="mono">${row.expected}</td><td class="mono">${row.outcome}</td><td><span class="chip ${row.correctDecision ? '' : 'bad'}">${row.correctDecision ? 'Pass' : 'Miss'}</span></td><td class="num">${fmt.format(row.payoffError)}</td><td class="num">${fmt.format(row.quoteReserve)}</td><td class="num">${fmt.format(row.marketMetric)}</td><td class="num">${row.solves}</td><td class="num">${row.elapsedMs}</td>`
-            tbody.appendChild(tr)
+            const result = resultFor(row)
+            const incomplete =
+              result === 'Unmeasured' || result === 'Interrupted'
+            const tr = tbody.insertRow()
+            tr.insertCell().textContent = row.case
+            tr.insertCell().textContent = row.method
+            tr.insertCell().textContent = row.expected
+            tr.insertCell().textContent = incomplete ? '—' : row.outcome
+            const badge = document.createElement('span')
+            badge.className = `chip${incomplete ? ' incomplete' : result === 'Miss' ? ' bad' : ''}`
+            badge.textContent = result
+            tr.insertCell().append(badge)
+            for (const metric of [
+              row.payoffError,
+              row.quoteReserve,
+              row.marketMetric,
+              row.solves,
+              row.elapsedMs,
+            ]) {
+              const cell = tr.insertCell()
+              cell.className = 'num'
+              cell.textContent =
+                typeof metric === 'number' ? fmt.format(metric) : '—'
+            }
           })
         })
 

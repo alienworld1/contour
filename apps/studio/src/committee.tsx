@@ -20,8 +20,7 @@ import type {
 } from '../../../packages/contracts/compile.ts'
 import { AmountField } from './mandate.tsx'
 import { compact, measure } from './study.ts'
-import type { HederaReceiptEvidence } from './recorded-committee.ts'
-import { CheckIcon, DownloadIcon, ExternalLinkIcon } from './icons.tsx'
+import { DownloadIcon } from './icons.tsx'
 
 type DisplayBasis = {
   base: { symbol: string }
@@ -496,57 +495,6 @@ function ComparisonTable({
   )
 }
 
-export function HederaReceiptStrip({
-  receipt,
-}: {
-  receipt: HederaReceiptEvidence
-}) {
-  return (
-    <section
-      className="hedera-receipt-strip"
-      aria-label="Hedera execution and HCS decision receipt"
-    >
-      <div className="receipt-strip-steps">
-        <span>
-          <CheckIcon size={13} /> Hedera Testnet
-        </span>
-        <span>
-          <CheckIcon size={13} /> Authorized Agent
-        </span>
-        <span>
-          <CheckIcon size={13} /> SaucerSwap V2 (
-          {receipt.mints.map((m) => `#${m.serial}`).join(', ')})
-        </span>
-        <span>
-          <CheckIcon size={13} /> HCS Decision #{receipt.decisionSequence} &amp;
-          Outcome #{receipt.outcomeSequence}
-        </span>
-      </div>
-      <div className="receipt-strip-links">
-        {receipt.mints.map((mint) => (
-          <a
-            key={mint.serial}
-            href={mint.hashscanUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Mint #{mint.serial} <ExternalLinkIcon size={12} />
-          </a>
-        ))}
-        <a href={receipt.decisionUrl} target="_blank" rel="noreferrer">
-          HCS #{receipt.decisionSequence} <ExternalLinkIcon size={12} />
-        </a>
-        <a href={receipt.outcomeUrl} target="_blank" rel="noreferrer">
-          Outcome #{receipt.outcomeSequence} <ExternalLinkIcon size={12} />
-        </a>
-        <a href={receipt.topicUrl} target="_blank" rel="noreferrer">
-          Topic {receipt.topicId} <ExternalLinkIcon size={12} />
-        </a>
-      </div>
-    </section>
-  )
-}
-
 export function CommitteeResults({
   run,
   stale,
@@ -556,7 +504,6 @@ export function CommitteeResults({
   compare,
   clarify,
   recorded,
-  hederaReceipt,
   onApplyPlan,
 }: {
   run: CommitteeRun
@@ -567,7 +514,6 @@ export function CommitteeResults({
   compare: (id: string | undefined) => void
   clarify: (field: string) => void
   recorded: boolean
-  hederaReceipt?: HederaReceiptEvidence
   onApplyPlan?: (plan: Plan) => void
 }) {
   const basis: DisplayBasis = {
@@ -719,7 +665,6 @@ export function CommitteeResults({
               Edit mandate
             </button>
           )}
-          {hederaReceipt && <HederaReceiptStrip receipt={hederaReceipt} />}
         </section>
       )}
       {run.proposals.length > 0 && (

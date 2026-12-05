@@ -1829,8 +1829,8 @@ dialog .form-section legend {
 .recorded-banner {
   padding: 0.65rem 0.75rem;
   border-radius: 5px;
-  background: var(--positive-soft);
-  border: 1px solid var(--positive);
+  background: var(--bg);
+  border: 1px solid var(--line);
   display: grid;
   gap: 0.45rem;
 }
@@ -2097,45 +2097,6 @@ dialog .form-section legend {
   overflow-x: auto;
 }
 
-.hedera-receipt-strip {
-  padding: 0.6rem 0.7rem;
-  border-radius: 5px;
-  border: 1px solid var(--line-strong);
-  background: var(--bg);
-  display: grid;
-  gap: 0.4rem;
-  font-size: 0.76rem;
-}
-
-.receipt-strip-steps,
-.receipt-strip-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.75rem;
-  align-items: center;
-}
-
-.receipt-strip-steps span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  color: var(--positive);
-  font-weight: 500;
-}
-
-.receipt-strip-links a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.22rem;
-  color: var(--cobalt-strong);
-  text-decoration: none;
-  font-weight: 500;
-}
-
-.receipt-strip-links a:hover {
-  text-decoration: underline;
-}
-
 /* Sticky bottom decision & compilation bar */
 .decision-bar {
   position: sticky;
@@ -2218,7 +2179,7 @@ dialog .form-section legend {
   font-size: 0.76rem;
 }
 
-.decision-cta {
+.decision-cta:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

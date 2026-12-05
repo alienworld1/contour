@@ -32,7 +32,7 @@ When convened from the Studio, the Liquidity Committee separates qualitative tra
 2. **Independent Agent Sessions**: Two separate Gemini sessions (a treasury-focused **CFO** and an execution-focused **Market Maker**) explore compiler alternatives via typed tool calls (`evaluateVariant`) without permission to loosen hard constraints or invent numbers.
 3. **Challenge & Revision**: Each agent inspects the peer proposal's exact compiler numbers (`maxError`, `freeQuote`, swap movement) and may file one revision (`max 2` rounds total).
 4. **Deterministic Filter & Chair Decision**: TypeScript filters compiler plans against the confirmed priority and payoff latitude. The Chair selects a plan (`SELECT`), keeps the existing allocation (`HOLD`), asks for clarification (`CLARIFY`), or reports infeasibility (`INFEASIBLE`).
-5. **Recorded Verification Sessions**: Committee Mode also loads recorded sessions backed by compiler outputs and Hedera Testnet transcripts ([recorded-sessions-v1.json](apps/studio/public/evidence/recorded-sessions-v1.json)).
+5. **Committee Replays**: Committee Mode includes an illustrative Hedera reconstruction and benchmark examples. The [verified Hedera execution](https://contour-studio-oceq.onrender.com/evidence/index.html#hedera) links to the actual HCS receipts and transactions.
 
 ## On-Chain Integrations & Verification
 
@@ -51,8 +51,8 @@ When convened from the Studio, the Liquidity Committee separates qualitative tra
 - **Live Pool & Rate Reading** ([packages/protocol/pools.ts](packages/protocol/pools.ts)): reads `WHBAR` (`0.0.15058`) / `SAUCE` (`0.0.1183558`) from Factory `0.0.1197038` and live HBAR-to-USD rate from ExchangeRate precompile `0x168`.
 - **Bounded Autonomous Agent** ([packages/protocol/hedera-agent.ts](packages/protocol/hedera-agent.ts), [packages/application/agent-execution.ts](packages/application/agent-execution.ts)): executes approved SaucerSwap V2 (`NonfungiblePositionManager` `0.0.1308184`, LP NFT `0.0.1310436`) positions strictly inside caller-signed token, fee, reserve, transaction-count, and expiry bounds.
 - **HCS Audit Trail**: publishes SHA-256 commitment hashes for decisions and reconciled outcomes onto restricted HCS topic `0.0.11716777` ([HashScan topic](https://hashscan.io/testnet/topic/0.0.11716777)):
-  - Decision Sequence `#6` (`SELECT`, SHA-256 `16a4c356...`): https://hashscan.io/testnet/topic/0.0.11716777
-  - Outcome Sequence `#7` (`reconciled`, SHA-256 `f83d95d7...`): https://hashscan.io/testnet/topic/0.0.11716777
+  - Decision Sequence `#6` (`SELECT`, SHA-256 `16a4c356...`): https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/6
+  - Outcome Sequence `#7` (`reconciled`, SHA-256 `f83d95d7...`): https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11716777/messages/7
   - Verified Agent Mint `#503`: https://hashscan.io/testnet/transaction/0.0.11716676-1796370708-731545601
   - Verified Agent Mint `#504`: https://hashscan.io/testnet/transaction/0.0.11716676-1796370722-780558022
   - Verified Removal `#503`: https://hashscan.io/testnet/transaction/0.0.11716676-1796370748-171039408

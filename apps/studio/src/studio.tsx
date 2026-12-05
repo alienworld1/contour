@@ -458,7 +458,7 @@ export function Studio() {
     shouldBootLive,
   ])
 
-  // Fetch static verified recorded sessions when Committee opens.
+  // Fetch archived examples when Committee opens.
   useEffect(() => {
     if (!committeeOpen || recordedSessions.length > 0) return
     void loadRecordedSessions()
@@ -877,7 +877,8 @@ export function Studio() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [history.past.length, history.future.length])
 
-  const tradeMetric = activePlan?.trades[0]
+  const footerPlan = activeRecorded ? canvasPlan : activePlan
+  const tradeMetric = footerPlan?.trades[0]
 
   return (
     <div className="app-shell">
@@ -1440,9 +1441,9 @@ export function Studio() {
               {recordedSessions.length > 0 && (
                 <section
                   className="form-section recorded-switcher"
-                  aria-label="Recorded verification sessions"
+                  aria-label="Committee replays"
                 >
-                  <h3>Recorded sessions</h3>
+                  <h3>Replays</h3>
                   <div className="recorded-chips">
                     {recordedSessions.map((session) => (
                       <button
@@ -1467,12 +1468,20 @@ export function Studio() {
                     ))}
                   </div>
                   {activeRecorded && (
-                    <div className="recorded-banner" role="status">
+                    <div className="recorded-banner">
                       <span className="version-tag">
                         {activeRecorded.badge}
                       </span>
-                      <p>{activeRecorded.summary}</p>
+                      <p role="status">{activeRecorded.summary}</p>
                       <div className="toolbar-buttons">
+                        {activeRecorded.evidencePath && (
+                          <a
+                            className="quiet-action"
+                            href={activeRecorded.evidencePath}
+                          >
+                            Verified Hedera execution
+                          </a>
+                        )}
                         <button
                           type="button"
                           className="quiet-action"
@@ -1646,7 +1655,6 @@ export function Studio() {
                     )
                   }}
                   recorded={Boolean(activeRecorded)}
-                  hederaReceipt={activeRecorded?.hederaReceipt}
                   onApplyPlan={(plan) => {
                     if (activeRecorded) {
                       setRecordedPlanId(plan.planId)
@@ -1738,49 +1746,53 @@ export function Studio() {
       <footer className="decision-bar" aria-label="Compilation and execution">
         <div className="decision-metrics">
           <div>
-            <span>Free {basis.quote.symbol}</span>
+            <span>Free {visibleBasis.quote.symbol}</span>
             <strong>
-              {activePlan ? measure.format(activePlan.freeQuote) : '—'}
+              {footerPlan ? measure.format(footerPlan.freeQuote) : '—'}
             </strong>
           </div>
           <div>
             <span>Max error</span>
             <strong>
-              {activePlan
-                ? `${measure.format(activePlan.maxError)} ${basis.quote.symbol}`
+              {footerPlan
+                ? `${measure.format(footerPlan.maxError)} ${visibleBasis.quote.symbol}`
                 : '—'}
             </strong>
           </div>
           <div>
             <span>{tradeMetric ? 'Terminal move' : 'Spot depth'}</span>
             <strong>
-              {activePlan
+              {footerPlan
                 ? tradeMetric
                   ? tradeMetric.holdMove !== null &&
                     tradeMetric.holdMove !== undefined
                     ? `${measure.format(tradeMetric.holdMove)}% → ${measure.format(tradeMetric.move)}%`
                     : `${measure.format(tradeMetric.move)}%`
-                  : measure.format(marketMetric(activePlan, basis.spot))
+                  : measure.format(marketMetric(footerPlan, visibleBasis.spot))
                 : '—'}
             </strong>
           </div>
         </div>
 
-        {appliedPlan && (
+        {!activeRecorded && appliedPlan && (
           <span>
             Committee plan <code>{appliedPlan.planId.slice(0, 6)}</code>
           </span>
         )}
-        <CompileStatus
-          active={activeFailure}
-          plan={activePlan}
-          ceiling={study.ceiling}
-          validation={compilation.validation}
-          retry={() => dispatch({ type: 'retry' })}
-          pause={dragging}
-        />
+        {activeRecorded ? (
+          <span className="compile-meta">Replay</span>
+        ) : (
+          <CompileStatus
+            active={activeFailure}
+            plan={activePlan}
+            ceiling={study.ceiling}
+            validation={compilation.validation}
+            retry={() => dispatch({ type: 'retry' })}
+            pause={dragging}
+          />
+        )}
 
-        <div className="decision-cta">
+        <div className="decision-cta" hidden={Boolean(activeRecorded)}>
           <WalletExecution
             account={walletAccount}
             chain={walletChain}
