@@ -8,7 +8,7 @@ Instead of guessing tick boundaries by hand, you shape target portfolio payoffs 
 
 - **Live Studio**: https://contour-studio-oceq.onrender.com
 - **Benchmarks & On-Chain Verification**: [apps/studio/public/evidence/index.html](apps/studio/public/evidence/index.html) (`/evidence/index.html`)
-- **Uniswap v4 Developer Feedback**: [FEEDBACK.md](FEEDBACK.md)
+- **Uniswap v4 Developer Feedback**: [FEEDBACK.md](FEEDBACK.md) · [Uniswap Hackathon Feedback Form](https://developers.uniswap.org/hackathon-feedback)
 
 ## How It Works
 
