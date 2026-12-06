@@ -58,6 +58,8 @@ if (process.env.CONTOUR_SERVE_STUDIO === '1') {
     root: fileURLToPath(new URL('../studio/dist', import.meta.url)),
     wildcard: false,
   })
+  app.get('/studio', async (_request, reply) => reply.sendFile('index.html'))
+  app.get('/studio/', async (_request, reply) => reply.sendFile('index.html'))
 }
 
 app.get('/healthz', async (_request, reply) => {

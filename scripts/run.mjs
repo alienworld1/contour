@@ -178,6 +178,7 @@ async function run() {
         'tests/committee.test.ts',
         'tests/agent.test.ts',
         'tests/blueprint.test.ts',
+        'tests/landing-math.test.ts',
       ],
       {},
       false,

@@ -221,6 +221,15 @@ a:focus-visible,
   letter-spacing: -0.025em;
 }
 
+.wordmark-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.wordmark-link:hover {
+  opacity: 0.82;
+}
+
 .brand-mark {
   fill: none;
   stroke: var(--ink);

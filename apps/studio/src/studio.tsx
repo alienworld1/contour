@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { formatUnits } from 'viem'
+import { useTheme } from './theme.ts'
+import type { Theme } from './theme.ts'
 import {
   concavity,
   example,
@@ -101,14 +104,6 @@ const SAMPLE_PROMPTS = [
   },
 ] as const
 
-function initialTheme() {
-  try {
-    return localStorage.getItem('contour-theme') === 'dark' ? 'dark' : 'light'
-  } catch {
-    return 'light'
-  }
-}
-
 function parseUrlMarket(): Snapshot['market'] | undefined {
   try {
     const param = new URLSearchParams(window.location.search).get('market')
@@ -116,6 +111,18 @@ function parseUrlMarket(): Snapshot['market'] | undefined {
     if (param === 'concavity') return 'concavity'
     if (param === 'sepolia') return 'sepolia'
     if (param === 'hedera') return 'hedera'
+  } catch {
+    // Ignore malformed browser query state.
+  }
+  return undefined
+}
+
+function parseUrlPreset(): Template | undefined {
+  try {
+    const param = new URLSearchParams(window.location.search).get('preset')
+    if (param === 'commons') return 'The Commons'
+    if (param === 'staircase') return 'The Staircase'
+    if (param === 'anchor') return 'The Anchor'
   } catch {
     // Ignore malformed browser query state.
   }
@@ -170,10 +177,23 @@ function templateSvgPoints(basis: Snapshot, name: Template) {
   }
 }
 
-export function Studio() {
-  const [theme, setTheme] = useState(initialTheme)
+export type StudioProps = {
+  onNavigate?: (to: string) => void
+  theme?: Theme
+  onToggleTheme?: () => void
+}
+
+export function Studio({
+  onNavigate,
+  theme: controlledTheme,
+  onToggleTheme,
+}: StudioProps = {}) {
+  const [localTheme, toggleLocalTheme] = useTheme(controlledTheme === undefined)
+  const theme = controlledTheme ?? localTheme
+  const toggleTheme = onToggleTheme ?? toggleLocalTheme
   const [restored] = useState(latestWalletDesign)
   const [urlMarket] = useState(parseUrlMarket)
+  const [urlPreset] = useState(parseUrlPreset)
   const [initialHash] = useState(readInitialHash)
 
   const defaultBasis = restored?.basis
@@ -231,9 +251,10 @@ export function Studio() {
           preferences: defaultPreferences(restored.basis),
         })
       }
-      const study = fromTemplate(defaultBasis, 'The Commons')
+      const initialTemplate: Template = urlPreset ?? 'The Commons'
+      const study = fromTemplate(defaultBasis, initialTemplate)
       return createHistory({
-        name: 'The Commons',
+        name: initialTemplate,
         study,
         preferences: defaultPreferences(defaultBasis),
       })
@@ -327,16 +348,6 @@ export function Studio() {
     if (hasWall) markGuideDone('wall')
   }, [hasWall])
 
-  // Handle dark/light root attribute & persistence.
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    try {
-      localStorage.setItem('contour-theme', theme)
-    } catch {
-      // Ignore private browsing storage restrictions.
-    }
-  }, [theme])
-
   // Sync preset dialog open/close.
   useEffect(() => {
     const dialog = presetDialog.current
@@ -372,6 +383,7 @@ export function Studio() {
         !restored &&
         !initialHash.design &&
         !initialHash.error &&
+        !urlPreset &&
         (!urlMarket || saved?.context.market === urlMarket)
 
       if (canRestoreSaved && saved) {
@@ -453,6 +465,7 @@ export function Studio() {
     shouldBootLive,
     targetBootMarket,
     urlMarket,
+    urlPreset,
   ])
 
   // Persist workspace to IndexedDB once user modifies or restores it.
@@ -949,7 +962,24 @@ export function Studio() {
     <div className="app-shell">
       <header className="global-header">
         <div className="header-brand">
-          <div className="wordmark">
+          <a
+            href="/"
+            className="wordmark wordmark-link"
+            onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+              if (
+                !onNavigate ||
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              ) {
+                return
+              }
+              event.preventDefault()
+              onNavigate('/')
+            }}
+          >
             <svg
               className="brand-mark"
               width="22"
@@ -960,7 +990,7 @@ export function Studio() {
               <path d="M3 18C8 9 13 6 21 6M3 18C9 12 14 11 21 11M3 18C9 15 15 16 21 16" />
             </svg>
             <span>contour</span>
-          </div>
+          </a>
           <div className="study-identity">
             <h1 id="study-name">{studyHeading}</h1>
             <span className="rev-badge">rev {history.revision}</span>
@@ -1237,7 +1267,7 @@ export function Studio() {
             type="button"
             className="theme icon-action"
             aria-label={theme === 'dark' ? 'Light theme' : 'Dark theme'}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            onClick={toggleTheme}
           >
             {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
           </button>

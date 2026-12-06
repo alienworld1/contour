@@ -41,7 +41,7 @@ test('boots live-first into Sepolia v4 and falls back cleanly to Local draft whe
       },
     }),
   )
-  await page.goto('/')
+  await page.goto('/studio')
   await expect(page.getByText('Example workspace')).toHaveCount(0)
   await expect(
     page.getByText('Synthetic balances · Evaluation only'),
@@ -64,7 +64,7 @@ test('boots live-first into Sepolia v4 and falls back cleanly to Local draft whe
     })
   })
   await page.route('**/api/snapshot?market=sepolia*', (route) => route.abort())
-  await page.goto('/')
+  await page.goto('/studio')
   await expect(
     page.getByRole('button', { name: 'Retry Sepolia' }),
   ).toBeVisible()
@@ -89,7 +89,7 @@ test('an explicit market choice wins over a pending startup read', async ({
       .catch(() => {})
   })
   const boot = page.waitForRequest('**/api/snapshot?market=sepolia*')
-  await page.goto('/')
+  await page.goto('/studio')
   await boot
   const draft = page.getByRole('button', { name: 'Draft', exact: true })
   const canceled = page.waitForEvent('requestfailed', (request) =>

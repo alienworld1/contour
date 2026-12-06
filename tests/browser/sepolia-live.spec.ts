@@ -288,7 +288,7 @@ test('mints two Studio ranges, reconciles them, compares the market, and removes
           JSON.stringify([attempt]),
         )
     }, recovered)
-    await page.goto('/')
+    await page.goto('/studio')
     await page.getByText('Wallet activity (1)', { exact: true }).click()
     await page.getByRole('button', { name: /^Mint 2 positions/ }).click()
     await expect(sheet.getByRole('link', { name: /Position #/ })).toHaveCount(
@@ -300,7 +300,7 @@ test('mints two Studio ranges, reconciles them, compares the market, and removes
     return
   }
 
-  await page.goto('/')
+  await page.goto('/studio')
   await page.getByText('Pool context', { exact: true }).click()
   await page.getByLabel('Study pool').selectOption('sepolia')
   const snapshotResponse = page.waitForResponse(
